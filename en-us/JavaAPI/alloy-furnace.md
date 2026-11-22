@@ -104,6 +104,8 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 
 The final `false` in `Modifiers.numeric(...)` is `affectsChance`: this example changes quantity or duration, not probability. The two-argument `registerModifier(id, bundle)` retains legacy behavior. Even with diamond blocks in both `M` positions, the modifier counts once, multiplying duration by 0.5. Changing the original registration to `registerModifier(id, bundle, true, BlockStackingMode.MULTIPLY)` makes the two factors compound, multiplying duration by 0.25. See [Stacking modifiers with the same ID](../API/JavaAPI#modifier-stacking).
 
+To count at most 4 diamond blocks across the furnace's Upgrade Buses, add `event.limitModifierItems(id("alloy_furnace_diamond_speedup"), 4);` in the same structure registration callback. Diamond blocks at the structure's `M` positions count separately, and the cap does not affect the output bonus from gold blocks. See [Limiting how many upgrade items count](../API/JavaAPI#modifier-item-limit).
+
 ### Replacement Positions Are Not Mandatory Upgrades
 
 The pattern is 3x3x3: `X` is bricks, `I` is an item input / output or energy input, and `C` is the controller. The middle slice contains **two `M` positions**, which hold vanilla blast furnaces by default. Each `M` can be a blast furnace, diamond block, or gold block. A position cannot contain both upgrade blocks at once, but the two positions can separately hold a diamond block and a gold block to apply both modifiers.

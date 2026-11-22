@@ -41,7 +41,7 @@ order: 7
 
 ## 机器定义
 
-`startup_scripts/` 目录下的 [A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/neo/26.1.2/example/startup_scripts/A_Modifier_Machine.js)：
+`startup_scripts/` 目录下的 [A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/example/startup_scripts/A_Modifier_Machine.js)：
 
 ```js
 // Use MMCR's machine modifier system.
@@ -135,6 +135,8 @@ event.registerModifierItem(
 启动期只保存 ID，物品默认数据组件绑定完成后才解析为数量为 1 的物品栈。不再接受 `ItemStack`，不要在这里调用 `Item.of(...)`。普通物品和方块物品都支持；未知物品或重复绑定会报错。
 
 这个绑定供升级总线识别内部物品；结构替换方块由 `.modifier(...)` 独立声明。只有升级总线物品绑定，不会自动让结构 `M` 接受绿宝石块；只有结构替换声明，也不需要依赖物品绑定才能识别世界中的绿宝石块。
+
+默认示例没有设置数量上限。取消上面 `limitModifierItems` 那行的注释后，即使分两条升级总线各放 3 个绿宝石块，加速也只算 4 次。多出的物品不会被移除，结构 `M` 位的绿宝石块仍按原规则计算。见[升级物品的生效上限](../API/KubeJS#modifier-item-limit)。
 
 ### 启动期不可热加载
 

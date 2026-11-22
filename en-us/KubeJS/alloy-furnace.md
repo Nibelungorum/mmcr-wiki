@@ -41,7 +41,7 @@ The same recipe has different effects in different machines because their modifi
 
 ## Machine Definition
 
-[A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/neo/26.1.2/example/startup_scripts/A_Modifier_Machine.js) in the `startup_scripts/` directory:
+[A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/example/startup_scripts/A_Modifier_Machine.js) in the `startup_scripts/` directory:
 
 ```js
 // Use MMCR's machine modifier system.
@@ -135,6 +135,8 @@ event.registerModifierItem(
 Startup stores IDs only; they resolve to count-1 stacks after item default data components are bound. `ItemStack` is no longer accepted, so do not call `Item.of(...)` here. Both ordinary items and block items are supported; unknown items and duplicate bindings fail.
 
 This binding lets upgrade buses recognize the items inside them; structure replacement blocks are declared independently through `.modifier(...)`. An upgrade bus item binding alone does not automatically make the structure's `M` accept emerald blocks. A structure replacement declaration alone also does not need an item binding to recognize emerald blocks in the world.
+
+The example sets no cap by default. Uncomment the `limitModifierItems` line in the linked startup script to count at most 4 emerald blocks toward the speed bonus, even if two Upgrade Buses each hold 3. The extra items stay in their slots, and emerald blocks at the structure's `M` positions still follow the usual block rules. See [Limiting how many upgrade items count](../API/KubeJS#modifier-item-limit).
 
 ### The Startup Phase Does Not Support Hot Reload
 

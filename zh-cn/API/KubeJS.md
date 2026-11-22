@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。此外还有客户端配方说明事件。
 
@@ -417,8 +417,22 @@ MMCREvents.startup(event => {
         api.modifier("duration", "input", 0.5, "multiply", false)
     ]))
     event.registerModifierItem("minecraft:diamond", "example:speed")
+    event.limitModifierItems("example:speed", 4)
 })
 ```
+
+#### `limitModifierItems(modifierId, maxCount) → void` {#modifier-item-limit}
+
+```java
+void limitModifierItems(String modifierId, double maxCount);
+void limitModifierItems(Identifier modifierId, double maxCount);
+```
+
+上例限制的是修饰符 `example:speed`，不是钻石的存放数量。即使一台机器的两条升级总线各放 3 个钻石，6 个都留在原槽内，但只生效 4 个：没有其他修饰时，160 tick 的配方耗时变为 `160 × 0.5⁴ = 10` tick。不同物品只要绑定到同一修饰符 ID，就共享这个上限；结构方块不占名额。
+
+脚本可传字符串或 `api.id(...)`。虽然签名接收 `double`，`maxCount` 必须是 1 到 2147483647 的整数；`1.5` 不会截断为 1，`NaN`、无穷大和越界值也会被拒绝。每个 ID 只能声明一次；允许先声明上限再注册修饰符，但启动注册窗口冻结时该 ID 必须已注册。不调用此方法就不限制物品件数。上限先于[叠加策略](#modifier-stacking)生效，不能用它让 `stackable=false` 的物品重复生效。
+
+源码：[启动事件重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)、[Rhino 数值校验用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java)。
 
 #### `addRecipePoolWorkstation(String recipePoolId, String itemId) → void`
 
@@ -1417,6 +1431,8 @@ const modifier = api.modifier("duration", "input", 0.5, "multiply", false)
 ```
 
 `add_ratio` 的操作数是原始基础值的比例。对同一目标、作用域和概率/数量标志，结果为 `(基础值 + 固定加减总量 + 基础值 × 相对量总和) × 乘除因子`，再按目标取整或限制范围。例：基础耗时 100 tick、`add` 20、`add_ratio` −0.1、`multiply` 2，得到 220 tick，不是 216 tick。
+
+多个倍率连乘即使溢出，零倍率仍能把乘积归零，不受它放在最前还是最后影响；加减后的值本身为 0 时也不会因乘上溢出的倍率变成 `NaN`。配方耗时随后仍受最小 1 tick 限制。见[耗时边界测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/e79ff5897708b9f7318b386078a1f3b243a3eb6a/src/test/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolverTest.java)。
 
 数值目标与作用域对应关系：`duration` / `energy` / `chemical` / `heat` 使用 `input`；`output` 使用 `output`；`parallelism` / `factory_threads` 使用 `machine`；`recipe_threads` 使用 `recipe`。`chemical` 支持 `chance`，`heat` 不支持。`parallelized` 是布尔目标，使用下方的布尔重载。
 

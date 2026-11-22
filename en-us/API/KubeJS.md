@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. There are also client-side recipe information events.
 
@@ -417,8 +417,22 @@ MMCREvents.startup(event => {
         api.modifier("duration", "input", 0.5, "multiply", false)
     ]))
     event.registerModifierItem("minecraft:diamond", "example:speed")
+    event.limitModifierItems("example:speed", 4)
 })
 ```
+
+#### `limitModifierItems(modifierId, maxCount) → void` {#modifier-item-limit}
+
+```java
+void limitModifierItems(String modifierId, double maxCount);
+void limitModifierItems(Identifier modifierId, double maxCount);
+```
+
+The example above caps the effect of `example:speed`, not the number of diamonds the buses can hold. If two Upgrade Buses on one machine each hold 3 diamonds, all 6 stay in their slots, but only 4 count. With no other modifiers, a 160-tick recipe takes `160 × 0.5⁴ = 10` ticks. Different items bound to the same modifier ID share the cap. Structure blocks do not count toward it.
+
+Pass the modifier ID as a string or use `api.id(...)`. Although the overloads take a `double`, `maxCount` must be an integer from 1 to 2147483647. A value of `1.5` is rejected rather than truncated to 1; `NaN`, infinity, and out-of-range values are also rejected. Declare at most one cap per ID. You can declare it before registering the modifier, but the ID must be registered by the time the startup window freezes. Omit the call to leave the item count uncapped. The cap applies before the [stacking policy](#modifier-stacking), so it cannot make items stack when `stackable=false`.
+
+Source: [Startup event overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java), [Rhino numeric validation tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java).
 
 #### `addRecipePoolWorkstation(String recipePoolId, String itemId) → void`
 
@@ -1417,6 +1431,8 @@ const modifier = api.modifier("duration", "input", 0.5, "multiply", false)
 ```
 
 The operand of `add_ratio` is a fraction of the original base value. For the same target, scope, and probability/quantity flag, the result is `(base + net fixed change + base × sum of relative changes) × combined factor`, before target-specific rounding or bounds. For a base duration of 100 ticks, `add` 20, `add_ratio` −0.1, and `multiply` 2 give 220 ticks, not 216.
+
+Even if a product of multipliers overflows, a zero multiplier makes the result zero whether it comes first or last. If the value after additions and subtractions is already zero, multiplying it by an overflowed factor also gives zero rather than `NaN`. Recipe duration is still subject to its 1-tick minimum. See the [duration bounds test](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/e79ff5897708b9f7318b386078a1f3b243a3eb6a/src/test/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolverTest.java).
 
 Numeric targets map to scopes as follows: `duration` / `energy` / `chemical` / `heat` use `input`; `output` uses `output`; `parallelism` / `factory_threads` use `machine`; `recipe_threads` uses `recipe`. `chemical` supports `chance`, but `heat` does not. `parallelized` is a boolean target; use the boolean overload below.
 

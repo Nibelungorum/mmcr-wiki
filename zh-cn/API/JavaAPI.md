@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties)。
 
 ## 包路径与边界
 
@@ -116,6 +116,7 @@ public void registerModifier(Identifier id, ModifierBundle modifier);
 public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
 public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode mode);
 public void registerModifierItem(Identifier itemId, Identifier modifierId);
+public void limitModifierItems(Identifier modifierId, int maxCount);
 public Map<Identifier, StructureSpec> structures();
 public Map<Identifier, LevelTypeSpec> levelTypes();
 public Map<Identifier, MachineLevelSpec> levels();
@@ -132,6 +133,7 @@ void registerModifier(Identifier id, ModifierBundle modifier);
 default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
 default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode blockMode);
 void registerModifierItem(Identifier itemId, Identifier modifierId);
+default void limitModifierItems(Identifier modifierId, int maxCount);
 Map<Identifier, StructureSpec> structures();
 Map<Identifier, LevelTypeSpec> levelTypes();
 Map<Identifier, MachineLevelSpec> levels();
@@ -180,6 +182,25 @@ event.registerModifier(Identifier.parse("my_mod:speed"), speed, true, BlockStack
 该示例只注册规则。把 `my_mod:speed` 绑定到结构替换位后，两个匹配位置会把 100 tick 减到 80 tick（无其他修饰时）。
 
 源码：[公共注册重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[按方块与物品数量合并规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/ModifierStacking.java)、[按属性选择来源](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)。
+
+#### 升级总线物品的生效上限 {#modifier-item-limit}
+
+在 `RegisterMachineStructuresEvent` 上调用 `event.limitModifierItems(modifierId, maxCount)`，限制**每台机器有多少件物品能触发这个修饰符**。同一台机器先把所有升级总线中绑定到该 ID 的物品件数相加，再取总数和上限中的较小值，最后按[叠加策略](#modifier-stacking)计算效果。未声明上限时直接使用总数。
+
+```java
+var speed = Identifier.parse("my_mod:speed");
+event.registerModifier(speed, Modifiers.bundle(Modifiers.numeric(
+        "duration", ModifierScope.INPUT, 0.5F, ModifierOperation.MULTIPLY, false)));
+event.registerModifierItem(Identifier.parse("minecraft:diamond"), speed);
+event.registerModifierItem(Identifier.parse("minecraft:emerald"), speed);
+event.limitModifierItems(speed, 4);
+```
+
+假设一台机器的两条总线分别放了3个钻石和3个绿宝石，且没有其他修饰，160 tick 的配方耗时变为 `160 × 0.5⁴ = 10` tick。移走其中一条总线后，剩下 3 件生效，耗时变为 20 tick。结构方块不占这 4 件名额，若注册时传了 `stackable=false`，上限为4不会让物品效果叠4次。
+
+`maxCount` 必须是正整数。同一修饰符 ID 只能声明一次上限；可以先声明上限再注册修饰符，但窗口冻结时必须能找到该 ID。非正值、重复声明、冻结时仍未知的 ID 或冻结后再声明都会导致注册失败。
+
+源码：[结构注册器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[注册校验测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/publicapi/event/StructureRegistrationCollectorTest.java)、[两条总线共享上限的用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/gametest/java/cn/howxu/mmcr/StartupRegistryReferenceGameTest.java)。
 
 ### `RegisterMachineRecipesEvent` 与 `RecipeRegistrar`
 
@@ -1342,6 +1363,8 @@ NumericModifierSpec toModifier(float value);
 `smartItem` / `smartFluid` 的输入侧不受支持，创建时抛 `IllegalArgumentException`；资源输出侧快捷工厂会将目标归一为 `output`，不是仅按方法名限定一种输出资源。
 
 `apply` 按 target、方向和概率/数量标志筛选。设本次计算的基础值为 `B`，结果为 `(B + 固定加减总量 + B × ADD_RATIO 总和) × 乘除因子`，再按目标取整或限制范围；除数 0 忽略。底层序列化保留原有操作编号（`ADD=0`、`MULTIPLY=1`、`SUBTRACT=2`、`DIVIDE=3`），新操作 `ADD_RATIO=4`。`ADD_RATIO` 的操作数是比例，`-0.1` 表示减去基础值的 10%，不是减 0.1 tick，也不是乘以 −0.1。比如耗时 100 tick，固定加 20、相对减 10%、再乘 2，得到 `(100 + 20 − 10) × 2 = 220` tick。多条相对量先相加。智能接口显式指定 `ModifierOperation.ADD_RATIO` 时，映射函数也返回这个比例。`smartDuration` 默认目标 `duration`、输入 scope；`smartEnergy` 为 `energy`、输入 scope。
+
+多个倍率连乘溢出后，乘以 0 仍得到 0，而不是 `NaN`；加减后的值为 0 时再乘溢出的倍率也是如此。目标自己的下限仍然生效：例如给耗时同时施加两个极大倍率和一个零倍率，零倍率放在最前或最后，最终都是 1 tick，不是 0 tick。见[耗时边界测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/e79ff5897708b9f7318b386078a1f3b243a3eb6a/src/test/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolverTest.java)。
 
 :::warning 0b4e5f32 智能修饰符迁移
 旧的 `min/max/atMin/atMax` 端点参数重载已删除，改用 `java.util.function.DoubleUnaryOperator`：`mapping` 接收接口当前实际值，返回运算操作数。例如 `MULTIPLY` 下返回 `0.5` 表示乘以 `0.5`，`ADD` 下返回 `5` 表示加 `5`。需要线性、分段曲线或限幅时，在函数内明确计算。

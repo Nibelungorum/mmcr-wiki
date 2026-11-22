@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -116,6 +116,7 @@ public void registerModifier(Identifier id, ModifierBundle modifier);
 public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
 public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode mode);
 public void registerModifierItem(Identifier itemId, Identifier modifierId);
+public void limitModifierItems(Identifier modifierId, int maxCount);
 public Map<Identifier, StructureSpec> structures();
 public Map<Identifier, LevelTypeSpec> levelTypes();
 public Map<Identifier, MachineLevelSpec> levels();
@@ -132,6 +133,7 @@ void registerModifier(Identifier id, ModifierBundle modifier);
 default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
 default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode blockMode);
 void registerModifierItem(Identifier itemId, Identifier modifierId);
+default void limitModifierItems(Identifier modifierId, int maxCount);
 Map<Identifier, StructureSpec> structures();
 Map<Identifier, LevelTypeSpec> levelTypes();
 Map<Identifier, MachineLevelSpec> levels();
@@ -180,6 +182,25 @@ event.registerModifier(Identifier.parse("my_mod:speed"), speed, true, BlockStack
 This example only registers the rule. Once `my_mod:speed` is bound to a structure replacement position, two matching positions reduce 100 ticks to 80 ticks in the absence of other modifiers.
 
 Source: [Public registration overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java), [Combining block and item counts](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/ModifierStacking.java), [Selecting a source per property](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java).
+
+#### Limiting how many upgrade items count {#modifier-item-limit}
+
+Call `event.limitModifierItems(modifierId, maxCount)` on `RegisterMachineStructuresEvent` to limit **how many items can contribute to this modifier on each machine**. The machine totals the items bound to that ID across all its Upgrade Buses, takes the smaller of the total and the cap, then applies the [stacking policy](#modifier-stacking). Without a cap, it uses the full count.
+
+```java
+var speed = Identifier.parse("my_mod:speed");
+event.registerModifier(speed, Modifiers.bundle(Modifiers.numeric(
+        "duration", ModifierScope.INPUT, 0.5F, ModifierOperation.MULTIPLY, false)));
+event.registerModifierItem(Identifier.parse("minecraft:diamond"), speed);
+event.registerModifierItem(Identifier.parse("minecraft:emerald"), speed);
+event.limitModifierItems(speed, 4);
+```
+
+Suppose one bus holds 3 diamonds and another holds 3 emeralds on the same machine. With no other modifiers, a 160-tick recipe takes `160 × 0.5⁴ = 10` ticks. Remove either bus and only 3 items count, so the recipe takes 20 ticks. Structure blocks do not count toward the cap. If the modifier was registered with `stackable=false`, a cap of 4 does not make the item effect stack four times.
+
+`maxCount` must be a positive integer. You can declare a cap before registering its modifier, but only once per ID. Registration fails if the count is not positive, the cap is declared twice, the ID is still unknown when the registration window freezes, or the cap is declared after the window freezes.
+
+Source: [Structure registrar](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java), [Registration validation tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/publicapi/event/StructureRegistrationCollectorTest.java), [Two buses sharing one cap](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/gametest/java/cn/howxu/mmcr/StartupRegistryReferenceGameTest.java).
 
 ### `RegisterMachineRecipesEvent` and `RecipeRegistrar`
 
@@ -1342,6 +1363,8 @@ The underlying implementation validates the target/scope combination of `numeric
 The input variants of `smartItem` / `smartFluid` are unsupported and throw `IllegalArgumentException` during creation. Resource output helper factories normalize the target to `output`; their method names do not restrict them to a single output resource type.
 
 `apply` filters by target, direction, and the probability/quantity flag. For a base value `B`, the result is `(B + net fixed change + B × sum of ADD_RATIO operands) × combined factor`, before target-specific rounding or bounds. Division by zero is ignored. Serialization retains the existing operation IDs (`ADD=0`, `MULTIPLY=1`, `SUBTRACT=2`, `DIVIDE=3`) and adds `ADD_RATIO=4`. The operand of `ADD_RATIO` is a fraction: `-0.1` subtracts 10% of the base value, rather than subtracting 0.1 ticks or multiplying by −0.1. For a duration of 100 ticks, adding 20 ticks, subtracting 10% of the base, and multiplying by 2 gives `(100 + 20 − 10) × 2 = 220` ticks. Multiple relative changes are summed first. When a smart interface explicitly uses `ModifierOperation.ADD_RATIO`, its mapping function returns this fraction. `smartDuration` defaults to target `duration` with input scope; `smartEnergy` uses `energy` with input scope.
+
+If a product of multipliers overflows, multiplying it by zero still gives zero, not `NaN`. The same holds if additions and subtractions leave a value of zero before an overflowed multiplier is applied. The target's lower bound still applies: with two very large duration multipliers and a zero multiplier, the recipe takes 1 tick, not 0, whether the zero multiplier comes first or last. See the [duration bounds test](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/e79ff5897708b9f7318b386078a1f3b243a3eb6a/src/test/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolverTest.java).
 
 :::warning 0b4e5f32 Smart Modifier Migration
 The old `min/max/atMin/atMax` endpoint overloads have been removed in favor of `java.util.function.DoubleUnaryOperator`. The `mapping` function receives the interface's actual current value and returns an operation operand. For example, returning `0.5` with `MULTIPLY` means multiplying by `0.5`; returning `5` with `ADD` means adding `5`. Calculate any linear or piecewise curves or clamping explicitly inside the function.

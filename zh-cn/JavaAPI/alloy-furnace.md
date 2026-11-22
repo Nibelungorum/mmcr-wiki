@@ -104,6 +104,8 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 
 `Modifiers.numeric(...)` 最后一个 `false` 是 `affectsChance`，本例修改数量或耗时，不修改概率。两参数 `registerModifier(id, bundle)` 保留旧行为：两个 `M` 都放钻石块时仍只算一次，耗时乘 0.5。若将原注册改为 `registerModifier(id, bundle, true, BlockStackingMode.MULTIPLY)`，两块才会连续乘算，耗时乘 0.25。见[同一修饰符 ID 怎样叠加](../API/JavaAPI#modifier-stacking)。
 
+若只想让升级总线里的前 4 个钻石块生效，可在同一注册回调中加上 `event.limitModifierItems(id("alloy_furnace_diamond_speedup"), 4);`。同一台炉子的所有升级总线共用这 4 件名额；放在结构 `M` 位的钻石块另算，金块的增产效果也不受影响。见[升级总线物品的生效上限](../API/JavaAPI#modifier-item-limit)。
+
 ### 替换位不是强制升级
 
 模式为 3×3×3：`X` 是砖块，`I` 是物品输入 / 输出或能量输入，`C` 是控制器；中间切片有**两个 `M` 位置**，默认放原版高炉。每个 `M` 可以选择高炉、钻石块或金块，一个位置不能同时放两种升级方块，但两个位置可以分别放钻石块和金块，从而同时获得两种修饰。

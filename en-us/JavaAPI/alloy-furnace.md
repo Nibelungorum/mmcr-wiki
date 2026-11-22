@@ -21,17 +21,40 @@ The Alloy Furnace demonstrates **structure modifiers**: replacing vanilla blast 
 | `BlockConditions` / `PatternDraft` | `where(char, BlockCondition)` binds a character | [Conditions](../API/JavaAPI#blockconditions-and-blockcondition), [Pattern](../API/JavaAPI#patterndraft-and-patternspec) |
 | Registration events | `RegisterMachineDefinitionsEvent`, `RegisterMachineStructuresEvent`, `RegisterMachineRecipesEvent` | [Definitions](../API/JavaAPI#registermachinedefinitionsevent-and-machineregistrar), [Structures](../API/JavaAPI#registermachinestructuresevent-and-structureregistrar), [Recipes](../API/JavaAPI#registermachinerecipesevent-and-reciperegistrar) |
 
-## Machine Definition
+## Registering modifiers during machine definition
+
+[`ALLOY_FURNACE.registerDefinitions`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/org/nibelungorum/builtin/ALLOY_FURNACE.java) declares both rules, their upgrade item bindings, and the machine itself.
 
 ```java
 private static final Identifier ALLOY_FURNACE = id("alloy_furnace");
+private static final Identifier DIAMOND_SPEEDUP = id("alloy_furnace_diamond_speedup");
+private static final Identifier GOLD_DOUBLING = id("alloy_furnace_gold_doubling");
 
 public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
     if (!event.definitions().containsKey(ALLOY_FURNACE)) {
+        event.registerModifier(
+                DIAMOND_SPEEDUP,
+                Modifiers.bundle(Modifiers.numeric(
+                        "duration", ModifierScope.INPUT, 0.5F,
+                        ModifierOperation.MULTIPLY, false
+                )));
+        event.registerModifierItem(
+                Identifier.parse("minecraft:diamond_block"), DIAMOND_SPEEDUP);
+
+        event.registerModifier(
+                GOLD_DOUBLING,
+                Modifiers.bundle(Modifiers.numeric(
+                        "output", ModifierScope.OUTPUT, 2.0F,
+                        ModifierOperation.MULTIPLY, false
+                )));
+        event.registerModifierItem(
+                Identifier.parse("minecraft:gold_block"), GOLD_DOUBLING);
+
         MachineSpec machine = Machines
                 .machine(ALLOY_FURNACE)
                 .recipePool(ALLOY_FURNACE)
-                .allowModifiers()
+                .allowModifier(DIAMOND_SPEEDUP)
+                .allowModifier(GOLD_DOUBLING)
                 .displayNameKey("machine.mmcr.alloy_furnace")
                 .appearance(a -> a.machineBasicBlock(Identifier.parse("minecraft:bricks")))
                 .build();
@@ -40,31 +63,13 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 }
 ```
 
-`allowModifiers()` enables the machine to apply modifiers; it does not replace modifier definitions, item bindings, or structure replacement positions. `recipePool(ALLOY_FURNACE)` selects the Alloy Furnace recipe pool. `appearance(...)` accepts `Consumer<AppearanceOptions>` and configures bricks as the unformed theme block. `build()` returns `MachineSpec`.
+The two `allowModifier` calls allow the speed and output bonuses on this furnace. Registering the rules and binding their items does not grant those bonuses to other machines. `recipePool(ALLOY_FURNACE)` selects the Alloy Furnace recipe pool. `appearance(...)` accepts `Consumer<AppearanceOptions>` and configures bricks as the unformed theme block. `build()` returns `MachineSpec`.
 
-## Multiblock Structure and Modifier Registration
+## Referencing modifiers in the structure event
 
 ```java
 @SubscribeEvent
 public static void registerStructures(RegisterMachineStructuresEvent event) {
-    event.registerModifier(
-            id("alloy_furnace_diamond_speedup"),
-            Modifiers.bundle(Modifiers.numeric(
-                    "duration", ModifierScope.INPUT, 0.5F,
-                    ModifierOperation.MULTIPLY, false
-            )));
-    event.registerModifierItem(
-            Identifier.parse("minecraft:diamond_block"), id("alloy_furnace_diamond_speedup"));
-
-    event.registerModifier(
-            id("alloy_furnace_gold_doubling"),
-            Modifiers.bundle(Modifiers.numeric(
-                    "output", ModifierScope.OUTPUT, 2.0F,
-                    ModifierOperation.MULTIPLY, false
-            )));
-    event.registerModifierItem(
-            Identifier.parse("minecraft:gold_block"), id("alloy_furnace_gold_doubling"));
-
     if (!event.structures().containsKey(ALLOY_FURNACE)) {
         StructureSpec structure = Structures
                 .structure()
@@ -82,8 +87,8 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
                                 .where('M', block(Blocks.BLAST_FURNACE))
                                 .controller('C'))
                         .requirements(r -> r
-                                .modifier('M', id("alloy_furnace_diamond_speedup"), block(Blocks.DIAMOND_BLOCK))
-                                .modifier('M', id("alloy_furnace_gold_doubling"), block(Blocks.GOLD_BLOCK))
+                                .modifier('M', DIAMOND_SPEEDUP, block(Blocks.DIAMOND_BLOCK))
+                                .modifier('M', GOLD_DOUBLING, block(Blocks.GOLD_BLOCK))
                         ))
                 .build(ALLOY_FURNACE);
         event.registerStructure(structure);
@@ -94,7 +99,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 ### Responsibilities of the Three Declaration Layers
 
 1. `event.registerModifier(id, bundle)` registers the rule itself. `Modifiers.numeric(...)` returns a numeric rule, and `Modifiers.bundle(...)` wraps rules in a `ModifierBundle`.
-2. `event.registerModifierItem(itemId, id)` binds an upgrade-bus trigger item using an `Identifier`; register the rule before binding the item. Startup only records IDs, constructing stacks after default data components are bound. Do not use `new ItemStack(...)` here.
+2. `event.registerModifierItem(itemId, id)` binds an Upgrade Bus item by `Identifier`. The modifier may be registered later, but must exist when startup definitions are merged. Startup only records the IDs; stacks are created after default data components are bound. **Do not construct an `ItemStack` with `new ItemStack(...)` here.**
 3. `requirements(r -> r.modifier('M', id, replacement))` determines which characters in the structure can be replaced by the corresponding block. Here, pass the ID and `BlockCondition` directly; no separate wrapper record is needed.
 
 | Modifier ID (namespace omitted) | Representative Item | target | scope | value | operation | Effect |
@@ -104,7 +109,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 
 The final `false` in `Modifiers.numeric(...)` is `affectsChance`: this example changes quantity or duration, not probability. The two-argument `registerModifier(id, bundle)` retains legacy behavior. Even with diamond blocks in both `M` positions, the modifier counts once, multiplying duration by 0.5. Changing the original registration to `registerModifier(id, bundle, true, BlockStackingMode.MULTIPLY)` makes the two factors compound, multiplying duration by 0.25. See [Stacking modifiers with the same ID](../API/JavaAPI#modifier-stacking).
 
-To count at most 4 diamond blocks across the furnace's Upgrade Buses, add `event.limitModifierItems(id("alloy_furnace_diamond_speedup"), 4);` in the same structure registration callback. Diamond blocks at the structure's `M` positions count separately, and the cap does not affect the output bonus from gold blocks. See [Limiting how many upgrade items count](../API/JavaAPI#modifier-item-limit).
+To count at most 4 diamond blocks across the furnace's Upgrade Buses, add `event.limitModifierItems(DIAMOND_SPEEDUP, 4);` in the machine definition callback. Diamond blocks at the structure's `M` positions count separately, and the cap does not affect the output bonus from gold blocks. See [Limiting how many upgrade items count](../API/JavaAPI#modifier-item-limit).
 
 ### Replacement Positions Are Not Mandatory Upgrades
 
@@ -114,9 +119,7 @@ Spaces have no bound condition and are ignored; they do not require air. Pattern
 
 Multiple replacement rules can be declared for the same character, and structure matching checks the block actually placed at the corresponding position. All callbacks (`fullStructure`, `pattern`, `requirements`) are immediately configured `Consumer`s, and the final `build(ALLOY_FURNACE)` returns `StructureSpec`.
 
-:::info
-The structure ID `containsKey(...)` check protects only structure registration; the source's two modifier and item registrations occur before the check. Do not interpret the entire method as an idempotent operation that can be called arbitrarily often within the same registration window.
-:::
+When the structure is submitted, MMCR checks each modifier used at `M`. Removing `.allowModifier(GOLD_DOUBLING)` from the machine definition while keeping its `M` replacement causes the structure to be rejected, even though the gold block's output rule is registered.
 
 ## Recipes
 
@@ -141,4 +144,4 @@ This recipe has no `.modifier(...)`, yet modifiers found by the structure can st
 
 ## Summary
 
-Keep three concepts separate: **the machine allows modifiers**, **modifier rules and representative items are registered**, and **the structure declares replacement positions**. Add requirements on the recipe side as needed. External implementations need only [Modifiers](../API/JavaAPI#modifiers), [StructureConstraints](../API/JavaAPI#structureconstraints), and [RecipeDraft](../API/JavaAPI#recipedraft), without importing underlying implementation types.
+Keep three concepts separate: **each machine allows modifiers by ID**, **modifier rules and representative items are registered**, and **the structure declares replacement positions**. Add requirements on the recipe side as needed. External implementations need only [Modifiers](../API/JavaAPI#modifiers), [StructureConstraints](../API/JavaAPI#structureconstraints), and [RecipeDraft](../API/JavaAPI#recipedraft), without importing underlying implementation types.

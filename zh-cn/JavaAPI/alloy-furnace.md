@@ -19,19 +19,42 @@ order: 2
 | `ModifierBundle` | `Modifiers.bundle(ModifierSpec...)` 返回可注册的规则集合 | [参考](../API/JavaAPI#modifierbundle) |
 | `StructureConstraints.Builder` | `modifier(char, Identifier, BlockCondition)` 声明替换位 | [参考](../API/JavaAPI#structureconstraints) |
 | `BlockConditions` / `PatternDraft` | `where(char, BlockCondition)` 绑定字符 | [条件](../API/JavaAPI#blockconditions)、[模式](../API/JavaAPI#patterndraft) |
-| 注册事件 | `RegisterMachineDefinitionsEvent`、`RegisterMachineStructuresEvent`、`RegisterMachineRecipesEvent` | [定义](../API/JavaAPI#registermachinedefinitionsevent)、[结构](../API/JavaAPI#registermachinestructuresevent)、[配方](../API/JavaAPI#registermachinerecipesevent) |
+| 注册事件 | `RegisterMachineDefinitionsEvent`、`RegisterMachineStructuresEvent`、`RegisterMachineRecipesEvent` | [定义](../API/JavaAPI#registermachinedefinitionsevent-与-machineregistrar)、[结构](../API/JavaAPI#registermachinestructuresevent-与-structureregistrar)、[配方](../API/JavaAPI#registermachinerecipesevent-与-reciperegistrar) |
 
-## 机器定义
+## 在机器定义阶段注册修饰符
+
+以下两条规则、升级物品绑定和机器定义都在 [`ALLOY_FURNACE.registerDefinitions`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/org/nibelungorum/builtin/ALLOY_FURNACE.java) 中声明。
 
 ```java
 private static final Identifier ALLOY_FURNACE = id("alloy_furnace");
+private static final Identifier DIAMOND_SPEEDUP = id("alloy_furnace_diamond_speedup");
+private static final Identifier GOLD_DOUBLING = id("alloy_furnace_gold_doubling");
 
 public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
     if (!event.definitions().containsKey(ALLOY_FURNACE)) {
+        event.registerModifier(
+                DIAMOND_SPEEDUP,
+                Modifiers.bundle(Modifiers.numeric(
+                        "duration", ModifierScope.INPUT, 0.5F,
+                        ModifierOperation.MULTIPLY, false
+                )));
+        event.registerModifierItem(
+                Identifier.parse("minecraft:diamond_block"), DIAMOND_SPEEDUP);
+
+        event.registerModifier(
+                GOLD_DOUBLING,
+                Modifiers.bundle(Modifiers.numeric(
+                        "output", ModifierScope.OUTPUT, 2.0F,
+                        ModifierOperation.MULTIPLY, false
+                )));
+        event.registerModifierItem(
+                Identifier.parse("minecraft:gold_block"), GOLD_DOUBLING);
+
         MachineSpec machine = Machines
                 .machine(ALLOY_FURNACE)
                 .recipePool(ALLOY_FURNACE)
-                .allowModifiers()
+                .allowModifier(DIAMOND_SPEEDUP)
+                .allowModifier(GOLD_DOUBLING)
                 .displayNameKey("machine.mmcr.alloy_furnace")
                 .appearance(a -> a.machineBasicBlock(Identifier.parse("minecraft:bricks")))
                 .build();
@@ -40,31 +63,13 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 }
 ```
 
-`allowModifiers()` 启用机器应用修饰符的能力；它不代替修饰符定义、物品绑定或结构替换位。`recipePool(ALLOY_FURNACE)` 指定合金炉配方池。`appearance(...)` 接受 `Consumer<AppearanceOptions>`，配置未成型主题方块为砖块。`build()` 返回 `MachineSpec`。
+两次 `allowModifier` 分别允许加速和增产。只注册规则并绑定物品，其他机器并不会自动获得这两种效果。`recipePool(ALLOY_FURNACE)` 指定合金炉配方池。`appearance(...)` 接受 `Consumer<AppearanceOptions>`，配置未成型主题方块为砖块。`build()` 返回 `MachineSpec`。
 
-## 多方块结构与修饰符注册
+## 在结构事件中引用修饰符
 
 ```java
 @SubscribeEvent
 public static void registerStructures(RegisterMachineStructuresEvent event) {
-    event.registerModifier(
-            id("alloy_furnace_diamond_speedup"),
-            Modifiers.bundle(Modifiers.numeric(
-                    "duration", ModifierScope.INPUT, 0.5F,
-                    ModifierOperation.MULTIPLY, false
-            )));
-    event.registerModifierItem(
-            Identifier.parse("minecraft:diamond_block"), id("alloy_furnace_diamond_speedup"));
-
-    event.registerModifier(
-            id("alloy_furnace_gold_doubling"),
-            Modifiers.bundle(Modifiers.numeric(
-                    "output", ModifierScope.OUTPUT, 2.0F,
-                    ModifierOperation.MULTIPLY, false
-            )));
-    event.registerModifierItem(
-            Identifier.parse("minecraft:gold_block"), id("alloy_furnace_gold_doubling"));
-
     if (!event.structures().containsKey(ALLOY_FURNACE)) {
         StructureSpec structure = Structures
                 .structure()
@@ -82,8 +87,8 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
                                 .where('M', block(Blocks.BLAST_FURNACE))
                                 .controller('C'))
                         .requirements(r -> r
-                                .modifier('M', id("alloy_furnace_diamond_speedup"), block(Blocks.DIAMOND_BLOCK))
-                                .modifier('M', id("alloy_furnace_gold_doubling"), block(Blocks.GOLD_BLOCK))
+                                .modifier('M', DIAMOND_SPEEDUP, block(Blocks.DIAMOND_BLOCK))
+                                .modifier('M', GOLD_DOUBLING, block(Blocks.GOLD_BLOCK))
                         ))
                 .build(ALLOY_FURNACE);
         event.registerStructure(structure);
@@ -94,7 +99,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 ### 三层声明分别负责什么
 
 1. `event.registerModifier(id, bundle)` 注册规则本身。`Modifiers.numeric(...)` 返回数值规则，`Modifiers.bundle(...)` 将规则包装成 `ModifierBundle`。
-2. `event.registerModifierItem(itemId, id)` 以 `Identifier` 绑定升级总线触发物品；应先注册规则再绑定物品。启动期只记录 ID，默认数据组件绑定完成后才创建物品栈，不要在这里 `new ItemStack(...)`。
+2. `event.registerModifierItem(itemId, id)` 以 `Identifier` 绑定升级总线触发物品；可前向引用，合并启动定义时必须能找到规则。启动期只记录 ID，默认数据组件绑定完成后才创建物品栈。不要在这里 `new ItemStack(...)`！！
 3. `requirements(r -> r.modifier('M', id, replacement))` 决定结构中哪些字符允许被对应方块替换。此处直接传 ID 与 `BlockCondition`，不需要另建包装记录。
 
 | 修饰符 ID（省略命名空间） | 代表物品 | target | scope | value | operation | 效果 |
@@ -104,7 +109,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 
 `Modifiers.numeric(...)` 最后一个 `false` 是 `affectsChance`，本例修改数量或耗时，不修改概率。两参数 `registerModifier(id, bundle)` 保留旧行为：两个 `M` 都放钻石块时仍只算一次，耗时乘 0.5。若将原注册改为 `registerModifier(id, bundle, true, BlockStackingMode.MULTIPLY)`，两块才会连续乘算，耗时乘 0.25。见[同一修饰符 ID 怎样叠加](../API/JavaAPI#modifier-stacking)。
 
-若只想让升级总线里的前 4 个钻石块生效，可在同一注册回调中加上 `event.limitModifierItems(id("alloy_furnace_diamond_speedup"), 4);`。同一台炉子的所有升级总线共用这 4 件名额；放在结构 `M` 位的钻石块另算，金块的增产效果也不受影响。见[升级总线物品的生效上限](../API/JavaAPI#modifier-item-limit)。
+若只想让升级总线里的前 4 个钻石块生效，可在机器定义回调中加上 `event.limitModifierItems(DIAMOND_SPEEDUP, 4);`。同一台炉子的所有升级总线共用这 4 件名额；放在结构 `M` 位的钻石块另算，金块的增产效果也不受影响。见[升级总线物品的生效上限](../API/JavaAPI#modifier-item-limit)。
 
 ### 替换位不是强制升级
 
@@ -114,9 +119,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 
 同一字符可声明多条替换规则，结构匹配检查相应位置实际放置的方块。所有回调（`fullStructure`、`pattern`、`requirements`）都是立即配置的 `Consumer`，最终 `build(ALLOY_FURNACE)` 返回 `StructureSpec`。
 
-:::info
-结构 ID 的 `containsKey(...)` 判断只保护结构注册；源码的两条修饰符及物品注册位于判断之前。不要把整个方法理解成在同一注册窗口内可任意重复调用的幂等操作。
-:::
+结构提交时会逐个检查 `M` 位的修饰符。即使金块增产规则已经注册，若从机器定义中删去 `.allowModifier(GOLD_DOUBLING)` 却保留对应的 `M` 位声明，结构也会被拒绝。
 
 ## 配方
 
@@ -141,4 +144,4 @@ public static void register(RegisterMachineRecipesEvent event) {
 
 ## 小结
 
-保留三个独立的概念：**机器允许修饰符**、**注册修饰符规则与代表物品**、**结构声明替换位置**。配方端再按需增加要求。对外实现只需 [Modifiers](../API/JavaAPI#modifiers)、[StructureConstraints](../API/JavaAPI#structureconstraints) 和 [RecipeDraft](../API/JavaAPI#recipedraft)，无需导入底层实现类型。
+保留三个独立的概念：**每台机器按 ID 允许修饰符**、**注册修饰符规则与代表物品**、**结构声明替换位置**。配方端再按需增加要求。对外实现只需 [Modifiers](../API/JavaAPI#modifiers)、[StructureConstraints](../API/JavaAPI#structureconstraints) 和 [RecipeDraft](../API/JavaAPI#recipedraft)，无需导入底层实现类型。

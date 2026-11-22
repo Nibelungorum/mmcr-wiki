@@ -32,7 +32,7 @@ The same recipe has different effects in different machines because their modifi
 
 | KubeJS API (Actual Calls) | Documentation Location |
 | --- | --- |
-| `MachineBuilderJS.allowModifiers()` | [API/KubeJS#machinebuilderjs](../API/KubeJS#machinebuilderjs) |
+| `MachineBuilderJS.allowModifier(id)` | [Allowing modifier IDs on a machine](../API/KubeJS#allow-modifier) |
 | `modifier(String, String, double, String, boolean)` / `modifierDefinition(List<MachineModifier>)` / `modifierUse(String, BlockPredicate)` / `anyOfUpgradeBus()` | [API/KubeJS#kubejsapi](../API/KubeJS#kubejsapi) |
 | `registerModifier(String, ModifierDefinition)` / `registerModifierItem(String, String)` | [API/KubeJS#mmcrstartupeventjs](../API/KubeJS#mmcrstartupeventjs) |
 | `MachineStructureBuilderJS.modifier(String, ModifierUse)` | [API/KubeJS#machinestructurebuilderjs](../API/KubeJS#machinestructurebuilderjs) |
@@ -41,7 +41,7 @@ The same recipe has different effects in different machines because their modifi
 
 ## Machine Definition
 
-[A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/example/startup_scripts/A_Modifier_Machine.js) in the `startup_scripts/` directory:
+[A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/example/startup_scripts/A_Modifier_Machine.js) in the `startup_scripts/` directory:
 
 ```js
 // Use MMCR's machine modifier system.
@@ -55,7 +55,8 @@ MMCREvents.startup(event => {
         .displayNameKey("machine.mmcr_kubejs.kubejs_alloy_furnace")
         .recipePool("mmcr_kubejs:kubejs_alloy_furnace")
         .appearance('minecraft:bricks')
-        .allowModifiers()// ← 关键：开启修饰器系统
+        .allowModifier("mmcr_kubejs:alloy_furnace_emerald_speedup")
+        .allowModifier("mmcr_kubejs:alloy_furnace_lapis_doubling")
 
     builder.register()
 
@@ -87,13 +88,9 @@ MMCREvents.startup(event => {
 })
 ```
 
-### `.allowModifiers()` on the Machine Definition
+### Why call `allowModifier` twice?
 
-```js
-.allowModifiers()
-```
-
-`.allowModifiers()` is equivalent to `.allowModifiers(true)` and controls whether machine modifiers are applied at runtime. Do not infer from this that the `.modifier('M', ...)` call itself will be rejected immediately: the structure builder records declarations, and the machine's switch is read at runtime. This example explicitly enables it.
+By default, no modifier takes effect through a structure replacement or an Upgrade Bus. The example allows the speed and output IDs on this furnace, then registers their rules. `registerModifier` alone does not grant permission. If you omit the output ID from the machine definition but still use it at `M` in the structure script, the structure reload fails.
 
 ### Modifier Registration
 
@@ -106,7 +103,7 @@ event.registerModifier(
 )
 ```
 
-`registerModifier(id, definition)` registers a `ModifierDefinition` (an immutable set of modifier rules) in the current machine structure registration window. Parameters:
+`registerModifier(id, definition)` registers a `ModifierDefinition` (an immutable set of modifier rules) with the startup machine definitions. Parameters:
 
 - `id`: The modifier ID, referenced by both recipes and structures.
 - `definition`: Created through `KubeJSApi.modifierDefinition([...])`; internally, it contains a list of `MachineModifier` objects.
@@ -130,19 +127,19 @@ event.registerModifierItem(
 )
 ```
 
-`registerModifierItem(itemId, modifierId)` binds an item ID string to a modifier ID, which must be registered before the window freezes.
+`registerModifierItem(itemId, modifierId)` binds an item ID string to a modifier ID, which must be registered by the time startup definitions are merged.
 
 Startup stores IDs only; they resolve to count-1 stacks after item default data components are bound. `ItemStack` is no longer accepted, so do not call `Item.of(...)` here. Both ordinary items and block items are supported; unknown items and duplicate bindings fail.
 
 This binding lets upgrade buses recognize the items inside them; structure replacement blocks are declared independently through `.modifier(...)`. An upgrade bus item binding alone does not automatically make the structure's `M` accept emerald blocks. A structure replacement declaration alone also does not need an item binding to recognize emerald blocks in the world.
 
-The example sets no cap by default. Uncomment the `limitModifierItems` line in the linked startup script to count at most 4 emerald blocks toward the speed bonus, even if two Upgrade Buses each hold 3. The extra items stay in their slots, and emerald blocks at the structure's `M` positions still follow the usual block rules. See [Limiting how many upgrade items count](../API/KubeJS#modifier-item-limit).
+The example sets no cap by default. If you set one, excess items stay in their slots, and emerald blocks at the structure's `M` positions still follow the usual block rules. See [Limiting how many upgrade items count](../API/KubeJS#modifier-item-limit).
 
 ### The Startup Phase Does Not Support Hot Reload
 
 Machines, modifiers, and modifier trigger items are all managed centrally by the startup window.
 
-See the notes in [API/KubeJS#mmcrstartupeventjs](../API/KubeJS#mmcrstartupeventjs) for details. Although `registerModifier` and `registerModifierItem` are part of the startup callback API, they are ultimately validated together by the machine structure registration snapshot.
+See the notes in [API/KubeJS#mmcrstartupeventjs](../API/KubeJS#mmcrstartupeventjs) for details. These declarations are merged with Java machine definitions at startup. A structure script can only reference IDs that are registered and allowed by its machine.
 
 ## Structure
 
@@ -289,7 +286,7 @@ This recipe takes "one sword with Sharpness II" and outputs "two iron ingots wit
 
 Modifier effects are dynamically applied while the recipe runs, based on the emerald blocks / lapis blocks actually placed in the structure.
 
-If both `M` positions contain emerald blocks, the same-named modifier declared by this structure is counted only once, so duration is still multiplied by 0.5.
+If both `M` positions contain emerald blocks, duration is still multiplied by 0.5: the two-argument registration used here counts blocks with the same modifier ID only once.
 
 Modifiers with different IDs can stack; for example, one emerald block plus one lapis block can both speed up processing and increase output. To compound the same speed modifier across both `M` positions, see the [stacking policy](../API/KubeJS#modifier-stacking).
 
@@ -305,20 +302,20 @@ Recipes support hot reload.
 
 ## Special Mechanism: Modifier System
 
-### The Roles of `allowModifiers` / `ModifierDefinition` / `ModifierUse` / `OutputPolicy`
+### The Roles of `allowModifier` / `ModifierDefinition` / `ModifierUse` / `OutputPolicy`
 
 The modifier system has four types of objects, each with its own responsibility:
 
 | Object | Role | Phase |
 | --- | --- | --- |
-| `MachineBuilderJS.allowModifiers()` | **Switch**: Declares that this machine allows modifier positions in its structure | Startup phase |
+| `MachineBuilderJS.allowModifier(id)` | **Machine permission**: Allows the entire bundle identified by this ID to apply through structure blocks and Upgrade Bus items | Startup phase |
 | `ModifierDefinition` | **Definition**: An immutable set of modification rules (`duration` × 0.5, etc.) | Startup phase |
 | `ModifierUse` | **Use site**: Declares on a structure character "which block placed here triggers which modifier" | Server phase (structure) |
 | `OutputPolicy` | **Output policy**: Determines whether all output must be accepted (`REQUIRE_FULL`) or partial acceptance is allowed (`ALLOW_PARTIAL`) | Recipe runtime |
 
 Relationships:
 
-1. Startup phase: `.allowModifiers()` enables the machine's modifier support → `registerModifier(id, def)` registers the definition → `registerModifierItem(itemId, id)` registers the trigger item ID.
+1. Startup phase: `.allowModifier(id)` declares an ID the machine supports → `registerModifier(id, def)` registers the definition → `registerModifierItem(itemId, id)` registers the trigger item ID.
 2. Server phase: `.modifier(symbol, modifierUse(id, replacement))` "attaches" the definition to the structure character `M`.
 3. Runtime: The player places the corresponding block at an `M` position. MMCR recognizes that "a modifier is being used" and applies the definition's rules to the running recipe.
 4. Output: When the recipe finishes and outputs its results, `OutputPolicy` determines "full acceptance" or "partial acceptance". This tutorial's recipe does not explicitly set it, so it uses the default `REQUIRE_FULL`.
@@ -341,7 +338,7 @@ To obtain both speedup and doubling, use two `M` positions: place an emerald blo
 
 Modifier effects are applied at recipe **runtime**, rather than being written into the recipe data itself. This means:
 
-- The same modifier definition can be reused by multiple machine structures: `alloy_furnace_emerald_speedup` can be attached to `M` positions in alloy furnaces, distillation towers, and other machines.
+- Multiple machine structures can reuse the same modifier definition. Each machine that uses `alloy_furnace_emerald_speedup` at an `M` position must allow that ID.
 - Different recipes in the same machine share modifier effects: the speedup modifier applies to all recipes rather than being configured per recipe.
 - The blocks placed by the player determine the effect: placing the default blast furnace at `M` gives no modifier, while emerald blocks or lapis blocks can also be placed there; leaving it empty causes a structure mismatch.
 
@@ -350,18 +347,18 @@ This example's machine declares the `mmcr_kubejs:kubejs_alloy_furnace` recipe po
 ## Implementation References
 
 - [KubeJSApi: Modifier Values, Definitions, and Replacement Predicate Conversion](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)
-- [MMCRStartupEventJS: Startup Registration Entry Points](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)
+- [MMCRStartupEventJS: Startup Registration Entry Points](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)
 - [MachineModifier: Targets, Probability, and Combined Operations](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)
-- [MachineControllerBlockEntity: Collecting matching blocks by registration policy](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java)
+- [MachineControllerBlockEntity: Collecting matching blocks by registration policy](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java)
 - [JSON Parser](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipeJson.java) / [Item Requirement Codec](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/requirement/ItemRequirement.java)
 
 ## Further Reading
 
-- [API/KubeJS#machinebuilderjs](../API/KubeJS#machinebuilderjs) — Machine-level switches such as `.allowModifiers()`.
+- [Allowing modifier IDs on a machine](../API/KubeJS#allow-modifier) — Supported IDs, Upgrade Bus filtering, and structure validation.
 - [KubeJS API Modifiers and Tiers](../API/KubeJS#kubejsapi) — `MachineModifier` parameters and `ModifierDefinition` construction methods.
 - [Java `Modifiers`](../API/JavaAPI#modifiers) — Modifier collections and target definitions.
 - [API/KubeJS#modifierusestring-modifierid-blockpredicate-replacement--modifieruse](../API/KubeJS#kubejsapi) — Declaring "use sites" in structures.
 - [API/KubeJS#registermodifierstring-id-modifierdefinition-definition--void](../API/KubeJS#mmcrstartupeventjs) — Registering modifiers during startup.
-- [API/KubeJS#registermodifieritemitemstack-stack-string-modifierid--void](../API/KubeJS#mmcrstartupeventjs) — Binding trigger items during startup.
+- [`registerModifierItem(itemId, modifierId)`](../API/KubeJS#mmcrstartupeventjs) — Binding trigger items during startup.
 - [API/KubeJS#machinestructurebuilderjs](../API/KubeJS#machinestructurebuilderjs) — Structure-layer `.modifier(symbol, use)`.
 - [API/KubeJS#machinerecipeschema](../API/KubeJS#machinerecipeschema) — The complete set of data-driven recipe fields.

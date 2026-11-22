@@ -32,7 +32,7 @@ order: 7
 
 | KubeJS API（实际调用） | 文档位置 |
 | --- | --- |
-| `MachineBuilderJS.allowModifiers()` | [API/KubeJS#machinebuilderjs](../API/KubeJS#machinebuilderjs) |
+| `MachineBuilderJS.allowModifier(id)` | [机器允许哪些修饰符](../API/KubeJS#allow-modifier) |
 | `modifier(String, String, double, String, boolean)` / `modifierDefinition(List<MachineModifier>)` / `modifierUse(String, BlockPredicate)` / `anyOfUpgradeBus()` | [API/KubeJS#kubejsapi](../API/KubeJS#kubejsapi) |
 | `registerModifier(String, ModifierDefinition)` / `registerModifierItem(String, String)` | [API/KubeJS#mmcrstartupeventjs](../API/KubeJS#mmcrstartupeventjs) |
 | `MachineStructureBuilderJS.modifier(String, ModifierUse)` | [API/KubeJS#machinestructurebuilderjs](../API/KubeJS#machinestructurebuilderjs) |
@@ -41,7 +41,7 @@ order: 7
 
 ## 机器定义
 
-`startup_scripts/` 目录下的 [A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/example/startup_scripts/A_Modifier_Machine.js)：
+`startup_scripts/` 目录下的 [A_Modifier_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/example/startup_scripts/A_Modifier_Machine.js)：
 
 ```js
 // Use MMCR's machine modifier system.
@@ -55,7 +55,8 @@ MMCREvents.startup(event => {
         .displayNameKey("machine.mmcr_kubejs.kubejs_alloy_furnace")
         .recipePool("mmcr_kubejs:kubejs_alloy_furnace")
         .appearance('minecraft:bricks')
-        .allowModifiers()// ← 关键：开启修饰器系统
+        .allowModifier("mmcr_kubejs:alloy_furnace_emerald_speedup")
+        .allowModifier("mmcr_kubejs:alloy_furnace_lapis_doubling")
 
     builder.register()
 
@@ -87,13 +88,9 @@ MMCREvents.startup(event => {
 })
 ```
 
-### 机器定义上的 `.allowModifiers()`
+### 为什么要写两次 `allowModifier`
 
-```js
-.allowModifiers()
-```
-
-`.allowModifiers()` 等价于 `.allowModifiers(true)`，控制运行时是否应用机器修饰器。不要据此推断 `.modifier('M', ...)` 调用本身会立即被拒绝：结构构建器负责记录声明，运行时读取机器的开关。本例显式开启。
+机器默认不接受任何来自结构替换或升级总线的修饰器。本例先在机器上允许加速、增产这两个 ID，再分别注册规则。只写 `registerModifier` 不等于机器允许它；若漏掉增产 ID，后面的结构脚本仍把它用于 `M` 位，结构重载会失败。
 
 ### 修饰器注册
 
@@ -106,7 +103,7 @@ event.registerModifier(
 )
 ```
 
-`registerModifier(id, definition)` 把一个 `ModifierDefinition`（不可变的修饰器规则集）注册到当前机器结构注册窗口，参数：
+`registerModifier(id, definition)` 把一个 `ModifierDefinition`（不可变的修饰器规则集）注册到启动期机器定义中，参数：
 
 - `id`：修饰器 ID，配方和结构都会引用它。
 - `definition`：通过 `KubeJSApi.modifierDefinition([...])` 创建，内部是 `MachineModifier` 列表。
@@ -130,19 +127,19 @@ event.registerModifierItem(
 )
 ```
 
-`registerModifierItem(itemId, modifierId)` 把物品 ID 字符串绑定到修饰器 ID 上；修饰器须在窗口冻结前注册。
+`registerModifierItem(itemId, modifierId)` 把物品 ID 字符串绑定到修饰器 ID 上；修饰器须在合并启动定义时已注册。
 
 启动期只保存 ID，物品默认数据组件绑定完成后才解析为数量为 1 的物品栈。不再接受 `ItemStack`，不要在这里调用 `Item.of(...)`。普通物品和方块物品都支持；未知物品或重复绑定会报错。
 
 这个绑定供升级总线识别内部物品；结构替换方块由 `.modifier(...)` 独立声明。只有升级总线物品绑定，不会自动让结构 `M` 接受绿宝石块；只有结构替换声明，也不需要依赖物品绑定才能识别世界中的绿宝石块。
 
-默认示例没有设置数量上限。取消上面 `limitModifierItems` 那行的注释后，即使分两条升级总线各放 3 个绿宝石块，加速也只算 4 次。多出的物品不会被移除，结构 `M` 位的绿宝石块仍按原规则计算。见[升级物品的生效上限](../API/KubeJS#modifier-item-limit)。
+默认示例没有设置数量上限。多出的物品不会被移除，结构 `M` 位的绿宝石块仍按原规则计算。见[升级物品的生效上限](../API/KubeJS#modifier-item-limit)。
 
 ### 启动期不可热加载
 
 机器、修饰器、修饰器触发物品全部由启动期窗口统一管理。
 
-详见 [API/KubeJS#mmcrstartupeventjs](../API/KubeJS#mmcrstartupeventjs) 的注意事项。`registerModifier` 和 `registerModifierItem` 虽然位于启动回调 API 中，最终由机器结构注册快照统一校验。
+详见 [API/KubeJS#mmcrstartupeventjs](../API/KubeJS#mmcrstartupeventjs) 的注意事项。这些注册和 Java 的机器定义在启动时合并，结构脚本只能引用已注册且被本机允许的 ID。
 
 ## 结构
 
@@ -289,7 +286,7 @@ ServerEvents.recipes( event => {
 
 修饰器效果在配方运行时由结构里实际摆的绿宝石块 / 青金石块动态叠加。
 
-如果两个 `M` 都放绿宝石块，这份结构声明的同名修饰器只计一次，耗时仍为 × 0.5。
+如果两个 `M` 都放绿宝石块，本例用两参数重载注册的同一修饰器 ID 只计一次，耗时仍为 × 0.5。
 
 不同 ID 的修饰器可以叠加，例如一个绿宝石块加一个青金石块可同时加速与增产。要让两个 `M` 上的同一加速修饰器重复乘算，见[叠加策略](../API/KubeJS#modifier-stacking)。
 
@@ -305,20 +302,20 @@ ServerEvents.recipes( event => {
 
 ## 特殊机制：Modifier 系统
 
-### `allowModifiers` / `ModifierDefinition` / `ModifierUse` / `OutputPolicy` 四者的角色
+### `allowModifier` / `ModifierDefinition` / `ModifierUse` / `OutputPolicy` 四者的角色
 
 修饰器系统里有四种对象，各司其职：
 
 | 对象 | 角色 | 出现阶段 |
 | --- | --- | --- |
-| `MachineBuilderJS.allowModifiers()` | **开关**：声明这台机器允许结构使用修饰器位 | 启动期 |
+| `MachineBuilderJS.allowModifier(id)` | **机器许可**：允许这个 ID 的整组规则作用于结构方块和升级总线物品 | 启动期 |
 | `ModifierDefinition` | **定义**：一组不可变的修饰规则集合（`duration` × 0.5 等） | 启动期 |
 | `ModifierUse` | **使用位**：在结构某个字符上声明"这里放哪个方块触发哪个修饰器" | 服务期（结构） |
 | `OutputPolicy` | **输出策略**：决定输出全部接受（`REQUIRE_FULL`）还是允许部分接受（`ALLOW_PARTIAL`） | 配方运行时 |
 
 关系：
 
-1. 启动期：`.allowModifiers()` 开启机器的修饰器支持 → `registerModifier(id, def)` 注册定义 → `registerModifierItem(itemId, id)` 注册触发物品 ID。
+1. 启动期：`.allowModifier(id)` 声明本机支持的 ID → `registerModifier(id, def)` 注册定义 → `registerModifierItem(itemId, id)` 注册触发物品 ID。
 2. 服务期：`.modifier(symbol, modifierUse(id, replacement))` 把定义"挂"到结构字符 `M` 上。
 3. 运行时：玩家把对应方块放到 `M` 位置，MMCR 识别为"使用了某个修饰器"，把定义里的规则叠加到正在跑的配方上。
 4. 输出：配方结束输出时按 `OutputPolicy` 决定"全部接受"还是"部分接受"。本教程配方没显式设置，沿用默认值 `REQUIRE_FULL`。
@@ -341,7 +338,7 @@ ServerEvents.recipes( event => {
 
 修饰器效果在配方**运行时**叠加，不写入配方数据本身。这意味着：
 
-- 同一个修饰器定义可以被多个机器结构复用：`alloy_furnace_emerald_speedup` 可以挂到合金炉、蒸馏塔等多个机器的 `M` 位。
+- 同一个修饰器定义可以被多个机器结构复用：`alloy_furnace_emerald_speedup` 可以挂到各自已允许该 ID 的机器的 `M` 位。
 - 同一台机器的不同配方共享修饰器效果：加速修饰器对所有配方生效，不是逐配方配置的。
 - 玩家摆什么方块决定效果：`M` 放默认高炉时无修饰器，也可放绿宝石块或青金石块；留空会使结构失配。
 
@@ -350,18 +347,18 @@ ServerEvents.recipes( event => {
 ## 实现依据
 
 - [KubeJSApi：修饰器数值、定义与替换谓词转换](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)
-- [MMCRStartupEventJS：启动期注册入口](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)
+- [MMCRStartupEventJS：启动期注册入口](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)
 - [MachineModifier：目标、概率与组合运算](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)
-- [MachineControllerBlockEntity：按注册策略收集匹配方块](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java)
+- [MachineControllerBlockEntity：按注册策略收集匹配方块](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java)
 - [JSON 解析器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipeJson.java) / [物品需求 codec](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/requirement/ItemRequirement.java)
 
 ## 延伸阅读
 
-- [API/KubeJS#machinebuilderjs](../API/KubeJS#machinebuilderjs) — `.allowModifiers()` 等机器级开关。
+- [机器允许哪些修饰符](../API/KubeJS#allow-modifier) — 机器许可的 ID、升级总线过滤和结构校验。
 - [KubeJS API 修饰符与等级](../API/KubeJS#kubejsapi) — `MachineModifier` 参数与 `ModifierDefinition` 构造方法。
 - [Java `ModifierDefinition`](../API/JavaAPI#modifierdefinition) — 修饰符集合与目标定义。
 - [API/KubeJS#modifierusestring-modifierid-blockpredicate-replacement--modifieruse](../API/KubeJS#kubejsapi) — 结构上"使用位"的声明。
 - [API/KubeJS#registermodifierstring-id-modifierdefinition-definition--void](../API/KubeJS#mmcrstartupeventjs) — 启动期注册修饰器。
-- [API/KubeJS#registermodifieritemitemstack-stack-string-modifierid--void](../API/KubeJS#mmcrstartupeventjs) — 启动期绑定触发物品。
+- [`registerModifierItem(itemId, modifierId)`](../API/KubeJS#mmcrstartupeventjs) — 启动期绑定触发物品。
 - [API/KubeJS#machinestructurebuilderjs](../API/KubeJS#machinestructurebuilderjs) — 结构层 `.modifier(symbol, use)`。
 - [API/KubeJS#machinerecipeschema](../API/KubeJS#machinerecipeschema) — 数据驱动配方字段全集。

@@ -41,7 +41,6 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
                 .recipePool(THERMAL_SMELTING_FURNACE)
                 .displayNameKey("machine.mmcr.thermal_smelting_furnace")
                 .appearance(a -> a.machineBasicBlock(Identifier.parse("minecraft:smooth_basalt")))
-                .allowModifiers()
                 .parallelizable(true)
                 .maxParallelism(4)
                 .allowMultithreading()
@@ -51,7 +50,7 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 }
 ```
 
-- `allowModifiers()` 允许应用等级携带的修饰符。
+- 等级直接携带修饰符，不需要调用 `allowModifier`。该方法只用于按 ID 授权结构替换和升级总线。
 - `parallelizable(true).maxParallelism(4)` 声明基础并行能力和基础上限；等级规则中还有 `parallelism` 加成，因此不能把 4 解读为所有等级下永不变化的最终上限。
 - `allowMultithreading()` 允许多线程，但实际调度仍需工厂控制器。源码结构的 `BlockConditions.ports()` 是资源 IO 接口集合，**不包含工厂控制器或并行控制器**；本例也没有单独增加这两类条件，因此不能把开关与等级调度加成理解为结构已具备相应控制器安装位。
 - `appearance(...)` 是 `Consumer<AppearanceOptions>` 配置回调，主题方块为平滑玄武岩。

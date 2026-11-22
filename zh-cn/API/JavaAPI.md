@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties)。
 
 ## 包路径与边界
 
@@ -92,63 +92,42 @@ public MachineRegistrar registrar();
 public void registerMachine(Identifier id, Consumer<MachineDraft> configuration);
 public void registerMachine(MachineSpec definition);
 public Map<Identifier, MachineSpec> definitions();
-
-// registration.MachineRegistrar
-void registerMachine(Identifier id, Consumer<MachineDraft> configuration);
-void registerMachine(MachineSpec definition);
-Map<Identifier, MachineSpec> definitions();
-```
-
-回调方式自动执行构建；直接方式接受 `Machines.machine(id)...build()` 产生的 `MachineSpec`。`definitions()` 返回不可变映射快照，可用于检查已有 ID，但不要借此默默覆盖别的 Mod 的声明。事件的公开构造器不表示可以自行创建窗口并让生产注册系统采用它。
-
-### `RegisterMachineStructuresEvent` 与 `StructureRegistrar`
-
-```java
-// event.RegisterMachineStructuresEvent extends Event
-public RegisterMachineStructuresEvent(Collection<Identifier> machineIds);
-public RegisterMachineStructuresEvent(StructureRegistrar registrar);
-public StructureRegistrar registrar();
-public void registerStructure(Identifier id, Consumer<StructureDraft> configuration);
-public void registerStructure(StructureSpec structure);
-public void registerLevelType(LevelTypeSpec type);
-public void registerLevel(MachineLevelSpec level);
 public void registerModifier(Identifier id, ModifierBundle modifier);
 public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
 public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode mode);
 public void registerModifierItem(Identifier itemId, Identifier modifierId);
 public void limitModifierItems(Identifier modifierId, int maxCount);
-public Map<Identifier, StructureSpec> structures();
-public Map<Identifier, LevelTypeSpec> levelTypes();
-public Map<Identifier, MachineLevelSpec> levels();
 public Map<Identifier, ModifierBundle> modifiers();
 public Map<Identifier, List<ItemStack>> modifierItems();
 public Map<Identifier, Identifier> modifierItemIds();
 
-// registration.StructureRegistrar：与事件的注册/查询方法同名同签名
-void registerStructure(Identifier machineId, Consumer<StructureDraft> configuration);
-void registerStructure(StructureSpec structure);
-void registerLevelType(LevelTypeSpec type);
-void registerLevel(MachineLevelSpec level);
+// registration.MachineRegistrar
+void registerMachine(Identifier id, Consumer<MachineDraft> configuration);
+void registerMachine(MachineSpec definition);
+Map<Identifier, MachineSpec> definitions();
 void registerModifier(Identifier id, ModifierBundle modifier);
 default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
 default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode blockMode);
 void registerModifierItem(Identifier itemId, Identifier modifierId);
 default void limitModifierItems(Identifier modifierId, int maxCount);
-Map<Identifier, StructureSpec> structures();
-Map<Identifier, LevelTypeSpec> levelTypes();
-Map<Identifier, MachineLevelSpec> levels();
 Map<Identifier, ModifierBundle> modifiers();
 Map<Identifier, List<ItemStack>> modifierItems();
 Map<Identifier, Identifier> modifierItemIds();
 ```
 
-机器 ID 必须在定义阶段声明，一台机器只能提交一个结构。注册等级前先注册等级类型。等级声明保留到结构窗口冻结时才解析方块状态；`levels()` 在此之前也能查询尚未解析的声明，不要在启动早期主动读取其 `statePredicate().blockState()`。
+回调方式自动执行构建；直接方式接受 `Machines.machine(id)...build()` 产生的 `MachineSpec`。`definitions()` 返回不可变映射快照，可用于检查已有 ID，但不要借此默默覆盖别的 Mod 的声明。事件的公开构造器不表示可以自行创建窗口并让生产注册系统采用它。
+
+:::warning c7153d38 迁移说明
+把原来写在 `RegisterMachineStructuresEvent` 中的 `registerModifier`、`registerModifierItem`、`limitModifierItems` 及对应查询移到机器定义回调。原来的 `allowModifiers()` 和布尔重载已删除；在每台要使用这些效果的机器上逐个调用 `MachineDraft.allowModifier(Identifier)`。不调用就不允许任何命名修饰符通过结构替换或升级总线生效。
+:::
+
+`MachineSpec.allowedModifierIds()` 返回这台机器允许的 ID 的只读集合。一个 ID 代表整个 `ModifierBundle`。全局注册一次即可，但每台机器要分别允许；允许同一 ID 两次不会增加效果。等级自带的效果和智能接口映射不走这份许可名单。升级总线中绑定了其他 ID 的物品仍在槽内，但不计入本机的有效件数，也不参与叠加。
 
 修饰符物品绑定改为传入物品 ID，而不是 `ItemStack`。MMCR 在物品默认数据组件绑定完成后才解析 ID 并创建数量为 1 的物品栈，普通物品和方块物品均可使用。`modifierItemIds()` 是 **物品 ID → 修饰符 ID** 的只读快照；`modifierItems()` 只返回收集器中已有的物品栈绑定，不会解析或合并这些待处理 ID，因此不能用它判断 ID 绑定是否存在。
 
-重复物品 ID 会被拒绝；窗口冻结时校验等级槽位、修饰符替换和物品绑定的声明引用，稍后解析物品时拒绝未知或空物品。重复的最终物品绑定也会报错。启动声明修改后需重启。
+Java 与 KubeJS 的启动定义收集完毕后才核对引用：机器许可、物品绑定和数量上限可以先引用稍后注册的 ID，但启动提交时仍未注册就会失败，即使机器没有结构也一样。重复物品绑定会被拒绝；未知或空物品在默认组件绑定后的物品解析阶段报错。启动声明修改后需重启。
 
-源码：[结构注册器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c5a48a934bc9de3f10c794bf582175cba6ffbe61/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[延迟解析与校验](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c5a48a934bc9de3f10c794bf582175cba6ffbe61/src/main/java/cn/howxu/mmcr/api/registration/StructureRegistration.java)。
+源码：[机器定义事件](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/publicapi/event/RegisterMachineDefinitionsEvent.java)、[启动引用校验测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/registration/ContentRegistrationCoordinatorTest.java)、[总线物品与实际生效规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/internal/runtime/ComponentRuntime.java)。
 
 #### 同一修饰符 ID 的叠加机制 {#modifier-stacking}
 
@@ -156,7 +135,7 @@ Map<Identifier, Identifier> modifierItemIds();
 
 | 注册方式 | 多个匹配方块 | 升级总线物品 | 方块和物品同时提供同一 ID |
 | --- | --- | --- | --- |
-| `registerModifier(id, bundle)` | 旧行为：同名方块效果一次 | 按有效物品数量计算 | 两边都生效 |
+| `registerModifier(id, bundle)` | 旧行为：同一 ID 的方块效果只算一次 | 按有效物品数量计算 | 两边都生效 |
 | `registerModifier(id, bundle, false)` | 一份 | 一份，不随数量增加 | 逐属性择优，不重复计算 |
 | `registerModifier(id, bundle, true)` | 按匹配位置数，默认 `BlockStackingMode.ADD` | 按有效物品数量计算 | 两边都生效 |
 | `registerModifier(id, bundle, true, mode)` | 按匹配位置数，以指定模式合并 | 与上一行相同，不受 `mode` 影响 | 两边都生效 |
@@ -179,13 +158,13 @@ var speed = Modifiers.bundle(Modifiers.numeric("duration", ModifierScope.INPUT,
 event.registerModifier(Identifier.parse("my_mod:speed"), speed, true, BlockStackingMode.ADD);
 ```
 
-该示例只注册规则。把 `my_mod:speed` 绑定到结构替换位后，两个匹配位置会把 100 tick 减到 80 tick（无其他修饰时）。
+该示例只注册规则。在机器定义中允许 `my_mod:speed` 并把它绑定到结构替换位后，两个匹配位置会把 100 tick 减到 80 tick（无其他修饰时）。
 
-源码：[公共注册重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[按方块与物品数量合并规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/ModifierStacking.java)、[按属性选择来源](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)。
+源码：[公共注册重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/publicapi/registration/MachineRegistrar.java)、[按方块与物品数量合并规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/api/machine/modifier/ModifierStacking.java)、[按属性选择来源](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)。
 
 #### 升级总线物品的生效上限 {#modifier-item-limit}
 
-在 `RegisterMachineStructuresEvent` 上调用 `event.limitModifierItems(modifierId, maxCount)`，限制**每台机器有多少件物品能触发这个修饰符**。同一台机器先把所有升级总线中绑定到该 ID 的物品件数相加，再取总数和上限中的较小值，最后按[叠加策略](#modifier-stacking)计算效果。未声明上限时直接使用总数。
+在 `RegisterMachineDefinitionsEvent` 上调用 `event.limitModifierItems(modifierId, maxCount)`，限制**每台机器有多少件物品能触发这个修饰符**。同一台机器先把所有升级总线中绑定到该 ID 的物品件数相加，再取总数和上限中的较小值，最后按[叠加策略](#modifier-stacking)计算效果。未声明上限时直接使用总数。
 
 ```java
 var speed = Identifier.parse("my_mod:speed");
@@ -196,11 +175,40 @@ event.registerModifierItem(Identifier.parse("minecraft:emerald"), speed);
 event.limitModifierItems(speed, 4);
 ```
 
-假设一台机器的两条总线分别放了3个钻石和3个绿宝石，且没有其他修饰，160 tick 的配方耗时变为 `160 × 0.5⁴ = 10` tick。移走其中一条总线后，剩下 3 件生效，耗时变为 20 tick。结构方块不占这 4 件名额，若注册时传了 `stackable=false`，上限为4不会让物品效果叠4次。
+假设机器定义调用了 `allowModifier(speed)`，它的两条总线分别放了3个钻石和3个绿宝石，且没有其他修饰，160 tick 的配方耗时变为 `160 × 0.5⁴ = 10` tick。移走其中一条总线后，剩下 3 件生效，耗时变为 20 tick。结构方块不占这 4 件名额，若注册时传了 `stackable=false`，上限为4不会让物品效果叠4次。
 
-`maxCount` 必须是正整数。同一修饰符 ID 只能声明一次上限；可以先声明上限再注册修饰符，但窗口冻结时必须能找到该 ID。非正值、重复声明、冻结时仍未知的 ID 或冻结后再声明都会导致注册失败。
+`maxCount` 必须是正整数。同一修饰符 ID 只能声明一次上限；可以先声明上限再注册修饰符，但合并启动定义时必须能找到该 ID。非正值、重复声明、合并时仍未知的 ID 或冻结后再声明都会导致注册失败。
 
-源码：[结构注册器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[注册校验测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/publicapi/event/StructureRegistrationCollectorTest.java)、[两条总线共享上限的用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/gametest/java/cn/howxu/mmcr/StartupRegistryReferenceGameTest.java)。
+源码：[机器定义注册器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/publicapi/registration/MachineRegistrar.java)、[注册校验测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/publicapi/event/StructureRegistrationCollectorTest.java)、[两条总线共享上限的用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/gametest/java/cn/howxu/mmcr/StartupRegistryReferenceGameTest.java)。
+
+### `RegisterMachineStructuresEvent` 与 `StructureRegistrar`
+
+```java
+// event.RegisterMachineStructuresEvent extends Event
+public RegisterMachineStructuresEvent(Collection<Identifier> machineIds);
+public RegisterMachineStructuresEvent(StructureRegistrar registrar);
+public StructureRegistrar registrar();
+public void registerStructure(Identifier id, Consumer<StructureDraft> configuration);
+public void registerStructure(StructureSpec structure);
+public void registerLevelType(LevelTypeSpec type);
+public void registerLevel(MachineLevelSpec level);
+public Map<Identifier, StructureSpec> structures();
+public Map<Identifier, LevelTypeSpec> levelTypes();
+public Map<Identifier, MachineLevelSpec> levels();
+
+// registration.StructureRegistrar：与事件的注册/查询方法同名同签名
+void registerStructure(Identifier machineId, Consumer<StructureDraft> configuration);
+void registerStructure(StructureSpec structure);
+void registerLevelType(LevelTypeSpec type);
+void registerLevel(MachineLevelSpec level);
+Map<Identifier, StructureSpec> structures();
+Map<Identifier, LevelTypeSpec> levelTypes();
+Map<Identifier, MachineLevelSpec> levels();
+```
+
+机器 ID 必须在定义阶段声明，一台机器只能提交一个结构。注册等级前先注册等级类型。等级声明保留到结构窗口冻结时才解析方块状态；`levels()` 在此之前也能查询尚未解析的声明，不要在启动早期主动读取其 `statePredicate().blockState()`。
+
+结构窗口冻结时检查等级槽位引用。结构各阶段的修饰符替换只引用 ID，不能替机器授予许可。启动提交和服务端结构重载都会检查：ID 必须已注册，且必须在该机器的许可集合中；任一条件不满足就拒绝这份结构，而不是静默跳过方块。
 
 ### `RegisterMachineRecipesEvent` 与 `RecipeRegistrar`
 
@@ -316,8 +324,7 @@ MachineDraft networkInterface(int maxCount, int maxConnections);
 MachineDraft allowNetworkMachine(Identifier id);
 MachineDraft maxParallelism(long amount);
 MachineDraft parallelizable(boolean enabled);
-MachineDraft allowModifiers();
-MachineDraft allowModifiers(boolean enabled);
+MachineDraft allowModifier(Identifier id);
 MachineDraft allowMultithreading();
 MachineDraft allowMultithreading(boolean enabled);
 MachineDraft maxParallelAmount(int amount);
@@ -342,7 +349,7 @@ MachineSpec build();
 | `maxParallelism` / `maxParallelAmount` | 均须正数；前者在最终声明构建时校验，后者在设置时校验。 |
 | `parallelizable` | 配方并行能力，与工厂的多个工作线程不是同一概念。 |
 | `allowMultithreading` / `factory` | 声明多线程调度能力与工厂线程规格；不是要求附属 Mod 自己开启 Java 线程。 |
-| `allowModifiers` | 允许机器修饰符。 |
+| `allowModifier` | 允许结构替换和升级总线使用指定修饰符 ID；默认集合为空。 |
 | `smartInterface` | 类型名重复抛 `IllegalArgumentException`。 |
 | `shareSmartInterfaces` | 允许多个相同机器控制器绑定并共享同一智能接口方块的值，不是工厂线程共享开关。 |
 | `requestProcess` / `requestFailed` | 相应映射中的请求 ID 重复会抛 `IllegalArgumentException`，不会“最后一次覆盖”。 |
@@ -372,7 +379,7 @@ NetworkSettings networkInterface();
 long maxParallelism();
 int maxParallelAmount();
 boolean parallelizable();
-boolean allowModifiers();
+Set<Identifier> allowedModifierIds();
 boolean allowMultithreading();
 boolean shareSmartInterfaces();
 RecipeFailureMode failureAction();
@@ -846,7 +853,7 @@ Builder levelSlot(char symbol, Identifier typeId);
 StructureConstraints build();
 ```
 
-等级槽位把模式字符关联到等级类型。修饰符替换把字符关联到修饰符及替换方块条件；无显式条件的 `modifier(symbol, id)` 重载使用**空气方块**作为替换条件。每字符可有多个修饰符候选；同一等级槽位绑定另一个类型会抛 `IllegalArgumentException`。引用的类型/修饰符须在结构窗口中注册。
+等级槽位把模式字符关联到等级类型。修饰符替换把字符关联到修饰符及替换方块条件；无显式条件的 `modifier(symbol, id)` 重载使用**空气方块**作为替换条件。每字符可有多个修饰符候选；同一等级槽位绑定另一个类型会抛 `IllegalArgumentException`。等级类型在结构窗口注册；修饰符 ID 则在机器定义阶段注册，并须由该机器显式允许。
 
 ## 5. 等级系统
 
@@ -947,7 +954,7 @@ RecipeSpec build();
 
 物品数量/流体数量使用 `int`，能量是 `long` **FE/t**；化学品是 `long`。`iFEt`/`oFEt` 是能量输入/输出别名。`consumeChance` 是输入消耗概率，0 表示仍须匹配但不消耗；输出 `chance` 是产出概率，二者不能混淆。普通概率参数需有限且位于 `[0,1]`；闪电输出使用下节说明的概率归一化规则。
 
-`requiredHost` 约束模块配方可接受的宿主，`modifier` 引用已注册修饰符 ID，`stageRequirement` 约束最低结构阶段。部分输出开关允许规划器接受可容纳的产出，不表示所有输出都会忽略容量。
+`requiredHost` 约束模块配方可接受的宿主，`modifier` 引用已注册修饰符 ID，将其配方修正加入该配方，不要求机器通过 `allowModifier` 允许它，`stageRequirement` 约束最低结构阶段。部分输出开关允许规划器接受可容纳的产出，不表示所有输出都会忽略容量。
 
 ```java
 static void recipes(RegisterMachineRecipesEvent event) {
@@ -1346,7 +1353,7 @@ double mappedValue(float value);
 NumericModifierSpec toModifier(float value);
 ```
 
-数值声明用 `NumericModifierSpec`，多个声明打包为 `ModifierBundle` 并在结构窗口 `registerModifier`；结构方块替换、等级和升级物品可以引用它。`RecipeAdjustmentSpec` 用于运行修饰计算。`multiply`/`add` 改的是修饰值，返回新视图，不是立刻操作机器资源。
+数值声明用 `NumericModifierSpec`，多个声明打包为 `ModifierBundle` 并在机器定义事件中用 `registerModifier` 注册；结构替换与升级物品按机器允许的 ID 应用整组规则，等级也可直接携带 `ModifierBundle`，无需注册为命名修饰符。`RecipeAdjustmentSpec` 用于运行修饰计算。`multiply`/`add` 改的是修饰值，返回新视图，不是立刻操作机器资源。
 
 `numeric` 的 target/scope 组合由底层校验，value 须有限；不是任意字符串都可用：
 

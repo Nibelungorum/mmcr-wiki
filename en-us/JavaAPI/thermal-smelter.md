@@ -41,7 +41,6 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
                 .recipePool(THERMAL_SMELTING_FURNACE)
                 .displayNameKey("machine.mmcr.thermal_smelting_furnace")
                 .appearance(a -> a.machineBasicBlock(Identifier.parse("minecraft:smooth_basalt")))
-                .allowModifiers()
                 .parallelizable(true)
                 .maxParallelism(4)
                 .allowMultithreading()
@@ -51,7 +50,7 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 }
 ```
 
-- `allowModifiers()` allows application of modifiers carried by levels.
+- Levels carry their own modifiers and do not require `allowModifier`. That method allows named modifiers from structure replacements and Upgrade Buses.
 - `parallelizable(true).maxParallelism(4)` declares baseline parallel-processing capability and its baseline limit; level rules also add `parallelism`, so 4 cannot be interpreted as a final limit that never changes at any level.
 - `allowMultithreading()` allows multithreading, but actual scheduling still requires a factory controller. `BlockConditions.ports()` in the source structure is the resource-IO port set and **does not include factory or parallel controllers**; this example also does not separately add either condition, so do not interpret the switch and level scheduling bonuses as proof that the structure already has installation positions for those controllers.
 - `appearance(...)` is a `Consumer<AppearanceOptions>` configuration callback, with smooth basalt as its theme block.

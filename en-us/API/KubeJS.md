@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. There are also client-side recipe information events.
 
@@ -355,7 +355,7 @@ MMCREvents.startup(event => {
 #### `registerModifier(String id, ModifierDefinition definition) → void`
 
 - **Parameters**: `id` (`String`) — Modifier ID; `definition` (`cn.howxu.mmcr.api.machine.definition.ModifierDefinition`) is usually created with `event.getAPI().modifierDefinition(...)`.
-- **Returns**: Nothing; adds the modifier to the current machine structure registration window.
+- **Returns**: Nothing; adds the named modifier to the startup definitions shared with the Java definition callback. Registering an ID does not automatically allow any machine to use it.
 - **Throws**: `IllegalArgumentException` if the ID cannot be parsed; the registrar may throw exceptions for a duplicate ID, a null definition, or an invalid lifecycle state.
 - **Default**: None.
 - **Example**:
@@ -383,7 +383,7 @@ The two-, three-, and four-argument versions all accept either a string or an `I
 
 | Call | How the same modifier ID applies |
 | --- | --- |
-| `registerModifier(id, definition)` | Legacy behavior: same-named structure blocks count once, the Upgrade Bus counts eligible items, and both sources can apply. |
+| `registerModifier(id, definition)` | Legacy behavior: structure blocks with the same allowed modifier ID count once, the Upgrade Bus counts eligible items, and both sources can apply. |
 | `registerModifier(id, definition, false)` | Count at most one unit from blocks and one from items. If both are present, keep the better result for each property at its actual base value rather than adding the two. |
 | `registerModifier(id, definition, true)` | Count distinct matching positions. The same ID counts once per position. The default block mode is `"add"`. |
 | `registerModifier(id, definition, true, blockMode)` | Count positions as above, but choose whether blocks add their changes from a neutral factor of 1 (`"add"`) or compound their factors (`"multiply"`). The Upgrade Bus calculation is independent of the block mode. |
@@ -398,15 +398,15 @@ MMCREvents.startup(event => {
 })
 ```
 
-Here, `"add_ratio"` specifies **how one unit affects the base duration**; `"multiply"` specifies **how multiple structure blocks with the same ID combine**. Once the ID is bound to a structure replacement position, two matching blocks reduce a base duration of 100 ticks to 81 ticks if no other modifiers apply. Switching the block mode to `"add"` gives 80 ticks. With two bound upgrade items instead of blocks, the two −0.1 operands add up, also giving 80 ticks. Fixed additions and subtractions add up per unit in either block mode. The number of registered blocks does not scale level modifiers or smart interface mappings.
+Here, `"add_ratio"` specifies **how one unit affects the base duration**; `"multiply"` specifies **how multiple structure blocks with the same ID combine**. Allow the ID with `machine.allowModifier("example:speed")`, then bind it to a structure replacement position. Two matching blocks reduce a base duration of 100 ticks to 81 ticks if no other modifiers apply. Switching the block mode to `"add"` gives 80 ticks. With two bound upgrade items instead of blocks, the two −0.1 operands add up, also giving 80 ticks. Fixed additions and subtractions add up per unit in either block mode. The number of registered blocks does not scale level modifiers or smart interface mappings.
 
-For the selection rules and a comparison of block and item arithmetic, see [Java API: Stacking modifiers with the same ID](./JavaAPI#modifier-stacking). Source: [Startup event overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java), [Rhino registration and smart interface examples](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java).
+For the selection rules and a comparison of block and item arithmetic, see [Java API: Stacking modifiers with the same ID](./JavaAPI#modifier-stacking). Source: [Startup event overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java), [Rhino registration and smart interface examples](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java).
 
 #### `registerModifierItem(String itemId, String modifierId) → void`
 
-- **Parameters**: `itemId` (`String`) — Resource ID of an ordinary item or block item; `modifierId` (`String`) — Modifier ID, which must be registered before the window freezes.
+- **Parameters**: `itemId` (`String`) — Resource ID of an ordinary item or block item; `modifierId` (`String`) — Modifier ID. A forward reference is valid if the ID is registered by the time the startup definitions are merged.
 - **Returns**: Nothing; records IDs only. A count-1 stack is created after item default data components are bound.
-- **Throws**: `IllegalArgumentException` for blank or malformed IDs. Registration exceptions report duplicate item IDs, a closed window, unknown modifiers at freeze time, or unknown or empty items during later resolution.
+- **Throws**: `IllegalArgumentException` for blank or malformed IDs. Registration exceptions report duplicate item IDs, a closed window, unknown modifiers when startup definitions are merged, or unknown or empty items during later resolution.
 - **Default**: None.
 - **Example**:
 
@@ -428,11 +428,11 @@ void limitModifierItems(String modifierId, double maxCount);
 void limitModifierItems(Identifier modifierId, double maxCount);
 ```
 
-The example above caps the effect of `example:speed`, not the number of diamonds the buses can hold. If two Upgrade Buses on one machine each hold 3 diamonds, all 6 stay in their slots, but only 4 count. With no other modifiers, a 160-tick recipe takes `160 × 0.5⁴ = 10` ticks. Different items bound to the same modifier ID share the cap. Structure blocks do not count toward it.
+The example above caps the effect of `example:speed`, not the number of diamonds the buses can hold. If the machine allows `example:speed` and two of its Upgrade Buses each hold 3 diamonds, all 6 stay in their slots, but only 4 count. With no other modifiers, a 160-tick recipe takes `160 × 0.5⁴ = 10` ticks. Different items bound to the same modifier ID share the cap. Structure blocks do not count toward it.
 
-Pass the modifier ID as a string or use `api.id(...)`. Although the overloads take a `double`, `maxCount` must be an integer from 1 to 2147483647. A value of `1.5` is rejected rather than truncated to 1; `NaN`, infinity, and out-of-range values are also rejected. Declare at most one cap per ID. You can declare it before registering the modifier, but the ID must be registered by the time the startup window freezes. Omit the call to leave the item count uncapped. The cap applies before the [stacking policy](#modifier-stacking), so it cannot make items stack when `stackable=false`.
+Pass the modifier ID as a string or use `api.id(...)`. Although the overloads take a `double`, `maxCount` must be an integer from 1 to 2147483647. A value of `1.5` is rejected rather than truncated to 1; `NaN`, infinity, and out-of-range values are also rejected. Declare at most one cap per ID. You can declare it before registering the modifier, but the ID must be registered by the time the startup definitions are merged. Omit the call to leave the item count uncapped. The cap applies before the [stacking policy](#modifier-stacking), so it cannot make items stack when `stackable=false`.
 
-Source: [Startup event overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java), [Rhino numeric validation tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java).
+Source: [Startup event overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java), [Rhino numeric validation tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java).
 
 #### `addRecipePoolWorkstation(String recipePoolId, String itemId) → void`
 
@@ -461,7 +461,7 @@ MMCREvents.startup(event => {
 - The plugin opens the startup window in `beforeScriptsLoaded`, then posts the event and completes submission in `afterScriptsLoaded`. Once scripts finish, `/reload` cannot reopen the machine registration window.
 - Register tier types before specific tiers; structure scripts can only reference existing tier types.
 - `registerControllerScreenText` can only be called on the startup event; the server event has no such method.
-- Although `registerModifier` and `registerModifierItem` are part of the startup callback API, they are ultimately validated together by the machine structure registration snapshot.
+- `MMCREvents.startup` collects modifier definitions, item bindings, and item caps. MMCR validates them together with Java machine definitions, so either language can reference IDs registered later by the other. Structure scripts can only use IDs that are both registered and allowed by the machine.
 - JEI workstation registrations are collected during startup and applied when JEI registers workstations.
 :::
 ## 3. Server Callbacks
@@ -1463,7 +1463,7 @@ const definition = api.modifierDefinition([
 
 ##### `modifierUse(String modifierId, BlockPredicate replacement) → ModifierUse`
 
-- **Parameters**: `modifierId` (`String`) — registered modifier ID; `replacement` (internal `BlockPredicate`) — predicate for blocks that may be replaced when using the modifier.
+- **Parameters**: `modifierId` (`String`) — modifier ID that must be registered and allowed by the machine when the structure is submitted; `replacement` (internal `BlockPredicate`) — predicate for blocks that may be replaced when using the modifier.
 - **Returns**: A `ModifierUse` for structure requirements.
 - **Throws**: `IllegalArgumentException` if the ID is invalid, `any()` is supplied as a modifier replacement predicate, or the replacement is null or its structural form cannot be converted.
 - **Defaults**: None.
@@ -1725,7 +1725,6 @@ const energy = state.asMap()
 | `allowVerticalFacing` | `boolean` | `false` | Whether the controller may face vertically. |
 | `fullyRotationallySymmetric` | `boolean` | `false` | Whether the machine is fully rotationally symmetric. |
 | `requireVerticalFacing` | `boolean` | `false` | Whether vertical facing is required. |
-| `allowModifiers` | `boolean` | `false` | Whether machine modifiers are allowed. |
 | `allowMultithreading` | `boolean` | `false` | Whether factory multithreading is allowed. |
 | `allowParallelism` | `boolean` | `false` | Whether parallel controllers are allowed. |
 | `maxParallelAmount` | `long` | `1` | Maximum parallel count. |
@@ -1944,29 +1943,33 @@ machine.maxParallelAmount(32)
 machine.maxParallelism(32)
 ```
 
-##### `allowModifiers() → MachineBuilderJS`
+##### `allowModifier(String id)` / `allowModifier(Identifier id) → MachineBuilderJS` {#allow-modifier}
 
-- **Parameters**: None.
-- **Returns**: The current builder, with machine modifiers allowed.
-- **Throws**: None.
-- **Defaults**: `false`.
-- **Example**:
+Adds one modifier ID to the set this machine supports and returns the builder. The set is empty by default; adding the same ID twice does not make it count twice. The old `allowModifiers()` method, its boolean overload, and the public field of the same name have been removed. There is no switch to allow all IDs.
 
 ```javascript
-machine.allowModifiers()
+MMCREvents.startup(event => {
+    const api = event.getAPI()
+    event.createMachine("example:press")
+        .allowModifier("example:speed")
+        .allowModifier(api.id("example:yield"))
+        .register()
+    event.registerModifier("example:speed", api.modifierDefinition([
+        api.modifier("duration", "input", 0.5, "multiply", false)
+    ]))
+    event.registerModifier("example:yield", api.modifierDefinition([
+        api.modifier("output", "output", 2, "multiply", false)
+    ]))
+})
 ```
 
-##### `allowModifiers(boolean allow) → MachineBuilderJS`
+This example declares the machine before registering the two effects it references. Java or another startup script can supply those definitions instead; do not register them twice. If an ID is still unknown when startup definitions are merged, startup fails even if the machine has no structure. Allowing an ID enables the whole bundle, not an individual numeric rule within it.
 
-- **Parameters**: `allow` (`boolean`) — whether machine modifiers are allowed.
-- **Returns**: The current builder.
-- **Throws**: None.
-- **Defaults**: `false`.
-- **Example**:
+- **Structure replacements:** In every stage, `modifier(symbol, use)` must reference a registered ID that the machine allows. A replacement cannot grant permission. An invalid reference prevents the structure from being committed or reloaded.
+- **Upgrade Buses:** MMCR filters items by allowed modifier ID before totaling their counts and applying item caps and stacking policies. Unsupported items stay in their slots but have no effect.
+- **Levels and smart interfaces:** Do not list effects carried directly by levels or modifiers computed from smart interface values here.
 
-```javascript
-machine.allowModifiers(true)
-```
+Source: [Script builder](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineBuilderJS.java), [Cross-language startup reference tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/registration/ContentRegistrationCoordinatorTest.java), [Server-side structure validation](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/internal/registration/RuntimeContentCoordinator.java).
 
 ##### `allowParallelism()` / `allowParallelism(boolean allow) → MachineBuilderJS`
 
@@ -2671,7 +2674,7 @@ Mekanism chemical, radioactive chemical, and heat port predicates match no block
 ##### `createObject() → MachineRegistration`
 
 - **Parameters**: None.
-- **Returns**: An immutable `MachineRegistration` containing all configured machine properties.
+- **Returns**: An immutable `MachineRegistration`. `registration.allowedModifierIds()` returns the set of modifier IDs this machine supports.
 - **Throws**: `IllegalArgumentException`/`IllegalStateException`: see the role/host/module mutual exclusion rules above; `ApiRegistrationException` if a sound ID is invalid or the machine registration window has closed.
 - **Default**: No explicit defaults; unset fields use the builder's initial values.
 - **Example**:
@@ -2872,7 +2875,7 @@ structure.controller("C")
 
 - **Parameters**: `symbol` (`String`) — the pattern character; `use` (`ModifierUse`) — modifier usage rules created with `KubeJSApi.modifierUse(...)`.
 - **Returns**: The current builder.
-- **Throws**: `IllegalArgumentException` if the symbol is not a single non-space character; `NullPointerException` if `use` is null.
+- **Throws**: `IllegalArgumentException` if the symbol is not a single non-space character; `NullPointerException` if `use` is null. This call records the replacement. When the structure is submitted, MMCR also checks that the modifier is registered and [allowed by the machine](#allow-modifier).
 - **Default**: None.
 - **Example**:
 
@@ -3178,7 +3181,7 @@ mainStructure(stage => stage.set("C", "minecraft:iron_block"))
 
 - **Parameters**: `symbol` (`String`) — the character; `use` (`ModifierUse`) — created with `KubeJSApi.modifierUse(...)`.
 - **Returns**: The current stage builder.
-- **Throws**: `IllegalArgumentException` if the character is invalid; `NullPointerException` if `use` is null.
+- **Throws**: `IllegalArgumentException` if the character is invalid; `NullPointerException` if `use` is null. This call records the replacement. When the structure is submitted, MMCR also checks that the modifier is registered and [allowed by the machine](#allow-modifier).
 - **Default**: None.
 - **Example**:
 
@@ -3723,7 +3726,7 @@ All types in this section are in `cn.howxu.mmcr.api.machine.definition`, not `pu
 | `screenText()` / `jadeText()` | Handles for `api.controller.ControllerScreenText` and `api.controller.JadeText`. Runtime `screenText` is not the screen event wrapper; it uses enum scopes and accepts `String` or `Identifier` line IDs. |
 | `dataStorage()` | Nullable `api.data.view.DataStorage`; returns `null` when no storage is available. |
 | `ioView()` | A read-only aggregate `MachineIoView`. |
-| `upgradeItems()` | Returns a list of defensive copies of upgrade item stacks. |
+| `upgradeItems()` | Returns defensive copies of the stacks in the buses, including items whose modifier the machine does not allow. |
 | `countStructureBlocks(Block block)` / `countStructureBlocks(String blockId)` / `countStructureBlocks(Identifier blockId)` | `long`; counts blocks in the currently formed structure, or returns 0 if unformed. ID overloads validate that the block exists. |
 
 `dataStorageForRuntime()` is an internal bridge; regular scripts should use `dataStorage()`. The view's `get` returns `Optional<api.data.view.DataValue>`; `set(key, Object)` supports ordinary script values, and the three-argument transaction version accepts `api.data.view.DataStorage.Transaction`. Do not treat the facade's `api.data.DataValue` and the view type as the same Java class.

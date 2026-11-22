@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`6b622852`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。此外还有客户端配方说明事件。
 
@@ -355,7 +355,7 @@ MMCREvents.startup(event => {
 #### `registerModifier(String id, ModifierDefinition definition) → void`
 
 - **参数表**：`id`（`String`）— 修饰器 ID；`definition`（`cn.howxu.mmcr.api.machine.definition.ModifierDefinition`）通常由 `event.getAPI().modifierDefinition(...)` 创建。
-- **返回**：无；把修饰器加入当前机器结构注册窗口。
+- **返回**：无；把命名修饰符加入启动期机器定义，与 Java 定义回调共用注册数据。注册本身不让任何机器自动支持这个 ID。
 - **抛出**：`IllegalArgumentException`：ID 无法解析；注册器可能因重复 ID、空定义或生命周期状态抛异常。
 - **默认值**：无。
 - **示例**：
@@ -383,7 +383,7 @@ void registerModifier(Identifier id, ModifierDefinition definition, boolean stac
 
 | 调用 | 同一修饰器 ID 的行为 |
 | --- | --- |
-| `registerModifier(id, definition)` | 保留旧行为：同名结构方块只算一次，升级总线按有效物品数计算，两种来源都可生效。 |
+| `registerModifier(id, definition)` | 保留旧行为：同一已允许 ID 的结构方块只算一次，升级总线按有效物品数计算，两种来源都可生效。 |
 | `registerModifier(id, definition, false)` | 方块和物品各最多计一份；两边都有时，按每个属性的实际基础值择优，不把两份相加。 |
 | `registerModifier(id, definition, true)` | 不同匹配位置分别计数，同一位置同一 ID 只算一次。默认方块模式为 `"add"`。 |
 | `registerModifier(id, definition, true, blockMode)` | 同上，可指定方块按倍率差相加（`"add"`）或倍率连乘（`"multiply"`）。升级总线的算法不随方块模式改变。 |
@@ -398,15 +398,15 @@ MMCREvents.startup(event => {
 })
 ```
 
-这里的 `"add_ratio"` 指定**一个单位对基础耗时的影响**；`"multiply"` 指定**同一 ID 的多个结构方块怎样合并**。把该 ID 绑定到结构替换位后，若基础耗时为 100 tick 且没有其他修饰，两个匹配方块得到 81 tick；换成 `"add"` 则为 80 tick。如果改用两件已绑定的升级物品而不放方块，两个 −0.1 相加，同样得到 80 tick。固定加减值在两种方块模式下都按份数相加。等级修饰符与智能接口映射不按注册方块数折算。
+这里的 `"add_ratio"` 指定**一个单位对基础耗时的影响**；`"multiply"` 指定**同一 ID 的多个结构方块怎样合并**。用 `machine.allowModifier("example:speed")` 允许该 ID，再将它绑定到结构替换位后，若基础耗时为 100 tick 且没有其他修饰，两个匹配方块得到 81 tick；换成 `"add"` 则为 80 tick。如果改用两件已绑定的升级物品而不放方块，两个 −0.1 相加，同样得到 80 tick。固定加减值在两种方块模式下都按份数相加。等级修饰符与智能接口映射不按注册方块数折算。
 
-逐属性择优规则和方块、物品的运算对照见 [Java API：同一修饰符 ID 怎样叠加](./JavaAPI#modifier-stacking)。源码：[启动事件重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)、[Rhino 注册与智能接口用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java)。
+逐属性择优规则和方块、物品的运算对照见 [Java API：同一修饰符 ID 怎样叠加](./JavaAPI#modifier-stacking)。源码：[启动事件重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)、[Rhino 注册与智能接口用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java)。
 
 #### `registerModifierItem(String itemId, String modifierId) → void`
 
-- **参数表**：`itemId`（`String`）— 触发物品的资源 ID，普通物品和方块物品均可；`modifierId`（`String`）— 修饰器 ID，须在窗口冻结前注册。
+- **参数表**：`itemId`（`String`）— 触发物品的资源 ID，普通物品和方块物品均可；`modifierId`（`String`）— 修饰器 ID，可先引用，合并启动定义时须已注册。
 - **返回**：无；仅记录 ID，物品默认数据组件绑定后才创建数量为 1 的物品栈。
-- **抛出**：`IllegalArgumentException`：任一 ID 为空白或格式非法；重复物品 ID、关闭窗口、冻结时引用未知修饰器，以及稍后解析到未知或空物品时会抛注册异常。
+- **抛出**：`IllegalArgumentException`：任一 ID 为空白或格式非法；重复物品 ID、关闭窗口、合并启动定义时引用未知修饰器，以及稍后解析到未知或空物品时会抛注册异常。
 - **默认值**：无。
 - **示例**：
 
@@ -428,11 +428,11 @@ void limitModifierItems(String modifierId, double maxCount);
 void limitModifierItems(Identifier modifierId, double maxCount);
 ```
 
-上例限制的是修饰符 `example:speed`，不是钻石的存放数量。即使一台机器的两条升级总线各放 3 个钻石，6 个都留在原槽内，但只生效 4 个：没有其他修饰时，160 tick 的配方耗时变为 `160 × 0.5⁴ = 10` tick。不同物品只要绑定到同一修饰符 ID，就共享这个上限；结构方块不占名额。
+上例限制的是修饰符 `example:speed`，不是钻石的存放数量。如果该机器已允许 `example:speed`，即使两条升级总线各放 3 个钻石，6 个都留在原槽内，但只生效 4 个：没有其他修饰时，160 tick 的配方耗时变为 `160 × 0.5⁴ = 10` tick。不同物品只要绑定到同一修饰符 ID，就共享这个上限；结构方块不占名额。
 
-脚本可传字符串或 `api.id(...)`。虽然签名接收 `double`，`maxCount` 必须是 1 到 2147483647 的整数；`1.5` 不会截断为 1，`NaN`、无穷大和越界值也会被拒绝。每个 ID 只能声明一次；允许先声明上限再注册修饰符，但启动注册窗口冻结时该 ID 必须已注册。不调用此方法就不限制物品件数。上限先于[叠加策略](#modifier-stacking)生效，不能用它让 `stackable=false` 的物品重复生效。
+脚本可传字符串或 `api.id(...)`。虽然签名接收 `double`，`maxCount` 必须是 1 到 2147483647 的整数；`1.5` 不会截断为 1，`NaN`、无穷大和越界值也会被拒绝。每个 ID 只能声明一次；允许先声明上限再注册修饰符，但合并启动定义时该 ID 必须已注册。不调用此方法就不限制物品件数。上限先于[叠加策略](#modifier-stacking)生效，不能用它让 `stackable=false` 的物品重复生效。
 
-源码：[启动事件重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)、[Rhino 数值校验用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6b622852623f49955b521180a43194ff7d36dece/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java)。
+源码：[启动事件重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)、[Rhino 数值校验用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java)。
 
 #### `addRecipePoolWorkstation(String recipePoolId, String itemId) → void`
 
@@ -461,7 +461,7 @@ MMCREvents.startup(event => {
 - 启动窗口由插件在 `beforeScriptsLoaded` 中打开，在 `afterScriptsLoaded` 中发布事件并完成提交；脚本结束后不能通过 `/reload` 重新打开机器注册窗口。
 - 等级类型应先于具体等级注册；结构脚本只能引用已经存在的等级类型。
 - `registerControllerScreenText` 只能在启动事件上调用，服务期事件没有该方法。
-- `registerModifier` 和 `registerModifierItem` 虽然位于启动回调 API 中，最终由机器结构注册快照统一校验。
+- 修饰符定义、物品绑定与数量上限由 `MMCREvents.startup` 收集，和 Java 的机器定义一起校验，允许跨语言前向引用。结构脚本只能使用已注册且被该机器允许的 ID。
 - JEI 工作台注册在启动期收集，并在 JEI 注册工作台时应用。
 :::
 ## 3. 服务期回调
@@ -1463,7 +1463,7 @@ const definition = api.modifierDefinition([
 
 ##### `modifierUse(String modifierId, BlockPredicate replacement) → ModifierUse`
 
-- **参数表**：`modifierId`（`String`）— 已注册修饰器 ID；`replacement`（内部 `BlockPredicate`）— 使用修饰器时允许替换的方块谓词。
+- **参数表**：`modifierId`（`String`）— 结构提交时须已注册且被机器允许的修饰器 ID；`replacement`（内部 `BlockPredicate`）— 使用修饰器时允许替换的方块谓词。
 - **返回**：结构要求中的 `ModifierUse`。
 - **抛出**：`IllegalArgumentException`：ID 无效；传入的 `any()` 不能作为修饰器替换谓词；替换对象为空或结构形态无法转换。
 - **默认值**：无。
@@ -1725,7 +1725,6 @@ const energy = state.asMap()
 | `allowVerticalFacing` | `boolean` | `false` | 是否允许控制器竖直朝向。 |
 | `fullyRotationallySymmetric` | `boolean` | `false` | 是否完全旋转对称。 |
 | `requireVerticalFacing` | `boolean` | `false` | 是否强制竖直朝向。 |
-| `allowModifiers` | `boolean` | `false` | 是否允许机器修饰器。 |
 | `allowMultithreading` | `boolean` | `false` | 是否允许工厂多线程。 |
 | `allowParallelism` | `boolean` | `false` | 是否允许并行控制器。 |
 | `maxParallelAmount` | `long` | `1` | 最大并行数量。 |
@@ -1944,29 +1943,33 @@ machine.maxParallelAmount(32)
 machine.maxParallelism(32)
 ```
 
-##### `allowModifiers() → MachineBuilderJS`
+##### `allowModifier(String id)` / `allowModifier(Identifier id) → MachineBuilderJS` {#allow-modifier}
 
-- **参数表**：无。
-- **返回**：当前构建器，并允许机器修饰器。
-- **抛出**：无。
-- **默认值**：`false`。
-- **示例**：
+在机器构建器上列出这台机器支持的修饰符 ID，返回当前构建器。每次添加一个 ID，重复添加不会重复计数；没有声明时集合为空。旧的 `allowModifiers()`、布尔重载和同名公开字段已移除，没有“允许所有 ID”的替代开关。
 
 ```javascript
-machine.allowModifiers()
+MMCREvents.startup(event => {
+    const api = event.getAPI()
+    event.createMachine("example:press")
+        .allowModifier("example:speed")
+        .allowModifier(api.id("example:yield"))
+        .register()
+    event.registerModifier("example:speed", api.modifierDefinition([
+        api.modifier("duration", "input", 0.5, "multiply", false)
+    ]))
+    event.registerModifier("example:yield", api.modifierDefinition([
+        api.modifier("output", "output", 2, "multiply", false)
+    ]))
+})
 ```
 
-##### `allowModifiers(boolean allow) → MachineBuilderJS`
+上例先声明机器，再注册它引用的两个效果；这两条规则也可以由 Java 或其他启动脚本提供，不要重复注册。合并时仍有未知 ID 就会启动失败，即使这台机器没有结构。许可针对整个效果组，不是组里的某一条数值规则。
 
-- **参数表**：`allow`（`boolean`），是否允许机器修饰器。
-- **返回**：当前构建器。
-- **抛出**：无。
-- **默认值**：`false`。
-- **示例**：
+- **结构替换**：每个阶段的 `modifier(symbol, use)` 都要引用已注册且被这台机器允许的 ID。结构脚本不能用替换位授予许可；不符合条件时拒绝提交或重载。
+- **升级总线**：先按机器允许的 ID 筛选，再汇总件数、应用上限和叠加策略。不支持的升级物品留在槽里，但没有效果。
+- **等级和智能接口**：等级直接携带的效果、按接口值计算的修饰符都不需要列在这里。
 
-```javascript
-machine.allowModifiers(true)
-```
+源码：[脚本构建器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineBuilderJS.java)、[跨 Java / KubeJS 的启动引用测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/test/java/cn/howxu/mmcr/registration/ContentRegistrationCoordinatorTest.java)、[服务端结构校验](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/src/main/java/cn/howxu/mmcr/internal/registration/RuntimeContentCoordinator.java)。
 
 ##### `allowParallelism()` / `allowParallelism(boolean allow) → MachineBuilderJS`
 
@@ -2671,7 +2674,7 @@ Mekanism 化学品、放射性化学品与热量端口谓词在 Mekanism 未加�
 ##### `createObject() → MachineRegistration`
 
 - **参数表**：无。
-- **返回**：不可变 `MachineRegistration`，包含已配置的全部机器属性。
+- **返回**：不可变 `MachineRegistration`；`registration.allowedModifierIds()` 返回这台机器支持的修饰符 ID 集合。
 - **抛出**：`IllegalArgumentException`/`IllegalStateException`：见上文角色/主机/模块互斥规则；`ApiRegistrationException`：声音 ID 非法或机器注册窗口已关闭。
 - **默认值**：无显式默认；未设置字段使用构建器初始化值。
 - **示例**：
@@ -2872,7 +2875,7 @@ structure.controller("C")
 
 - **参数表**：`symbol`（`String`）— 模式字符；`use`（`ModifierUse`）— 通过 `KubeJSApi.modifierUse(...)` 创建的修饰器使用规则。
 - **返回**：当前构建器。
-- **抛出**：`IllegalArgumentException`：符号不是单个非空格字符；`NullPointerException`：`use` 为空。
+- **抛出**：`IllegalArgumentException`：符号不是单个非空格字符；`NullPointerException`：`use` 为空。 这一步记录替换规则；提交结构时还会检查修饰符是否已注册且被机器[显式允许](#allow-modifier)。
 - **默认值**：无。
 - **示例**：
 
@@ -3178,7 +3181,7 @@ mainStructure(stage => stage.set("C", "minecraft:iron_block"))
 
 - **参数表**：`symbol`（`String`）— 字符；`use`（`ModifierUse`）— 通过 `KubeJSApi.modifierUse(...)` 创建。
 - **返回**：当前阶段构建器。
-- **抛出**：`IllegalArgumentException`：字符非法；`NullPointerException`：`use` 为空。
+- **抛出**：`IllegalArgumentException`：字符非法；`NullPointerException`：`use` 为空。 这一步记录替换规则；提交结构时还会检查修饰符是否已注册且被机器[显式允许](#allow-modifier)。
 - **默认值**：无。
 - **示例**：
 
@@ -3723,7 +3726,7 @@ const behavior = behaviorBuilder.build()
 | `screenText()` / `jadeText()` | `api.controller.ControllerScreenText` 与 `api.controller.JadeText` 句柄。运行时 `screenText` 不等于屏幕事件包装器，scope 使用枚举，行 ID 可传 `String` 或 `Identifier`。 |
 | `dataStorage()` | 可空 `api.data.view.DataStorage`，没有存储时返回 `null`。 |
 | `ioView()` | `MachineIoView` 只读聚合视图。 |
-| `upgradeItems()` | 返回升级物品栈的防御性副本列表。 |
+| `upgradeItems()` | 返回总线内物品栈的防御性副本；不因机器未允许某个修饰符就隐藏其物品。 |
 | `countStructureBlocks(Block block)` / `countStructureBlocks(String blockId)` / `countStructureBlocks(Identifier blockId)` | `long`；统计当前成型结构，未成型返回 0；ID 版本校验方块存在。 |
 
 `dataStorageForRuntime()` 是内部桥接，普通脚本使用 `dataStorage()`。其视图的 `get` 返回 `Optional<api.data.view.DataValue>`；`set(key, Object)` 支持普通脚本值，三参数事务版本接受 `api.data.view.DataStorage.Transaction`。不要把门面返回的 `api.data.DataValue` 与视图类型当成同一个 Java 类。

@@ -40,7 +40,7 @@ Modifier 由结构上的方块动态决定。Level 由结构上**指定槽位**�
 
 ## 机器定义
 
-`startup_scripts/` 目录下的 [A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/example/startup_scripts/A_Level_Machine.js)：
+`startup_scripts/` 目录下的 [A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/example/startup_scripts/A_Level_Machine.js)：
 
 ```js
 // Use the level system and a shared structure.
@@ -54,7 +54,6 @@ MMCREvents.startup(event => {
         .createMachine("mmcr_kubejs:kubejs_thermal_smelting_furnace")
         .displayNameKey("machine.mmcr_kubejs.kubejs_thermal_smelting_furnace")
         .recipePool("mmcr_kubejs:kubejs_thermal_smelting_furnace")
-        .allowModifiers()
         .allowParallelism()
         .allowMultithreading()
         .maxParallelAmount(32)
@@ -106,7 +105,7 @@ MMCREvents.startup(event => {
 
 ### 机器定义本身没有 `.allowLevels(...)`
 
-机器层没有"开启等级系统"的开关。在结构定义内使用 [`api.levelSlot(...)`](../API/KubeJS#kubejsapi)，自动启用该机器的等级系统。
+机器层没有"开启等级系统"的开关。在结构定义内使用 [`api.levelSlot(...)`](../API/KubeJS#kubejsapi)，自动启用该机器的等级系统。等级自带的效果不需要 `allowModifier`。
 
 `.allowMultithreading()` 允许工厂调度多个配方实例；`.allowParallelism()` 与 `.maxParallelAmount(long)` 控制每个实例的并行倍率及上限，不是线程数。等级的 `parallelism/machine` 修饰会参与并行能力计算。需要设置定义侧工厂线程上限时用 `.factoryThreads(int)`，本例未设置。
 

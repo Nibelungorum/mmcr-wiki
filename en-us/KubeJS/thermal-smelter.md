@@ -40,7 +40,7 @@ Modifiers are determined dynamically by blocks in the structure. The level is de
 
 ## Machine Definition
 
-[A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/example/startup_scripts/A_Level_Machine.js) in the `startup_scripts/` directory:
+[A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/example/startup_scripts/A_Level_Machine.js) in the `startup_scripts/` directory:
 
 ```js
 // Use the level system and a shared structure.
@@ -54,7 +54,6 @@ MMCREvents.startup(event => {
         .createMachine("mmcr_kubejs:kubejs_thermal_smelting_furnace")
         .displayNameKey("machine.mmcr_kubejs.kubejs_thermal_smelting_furnace")
         .recipePool("mmcr_kubejs:kubejs_thermal_smelting_furnace")
-        .allowModifiers()
         .allowParallelism()
         .allowMultithreading()
         .maxParallelAmount(32)
@@ -106,7 +105,7 @@ MMCREvents.startup(event => {
 
 ### The Machine Definition Itself Has No `.allowLevels(...)`
 
-There is no machine-level switch to "enable the level system". Using [`api.levelSlot(...)`](../API/KubeJS#kubejsapi) in the structure definition automatically enables the machine's level system.
+There is no machine-level switch to "enable the level system". Using [`api.levelSlot(...)`](../API/KubeJS#kubejsapi) in the structure definition automatically enables the machine's level system. Effects carried by a level do not require `allowModifier`.
 
 `.allowMultithreading()` allows the factory to schedule multiple recipe instances; `.allowParallelism()` and `.maxParallelAmount(long)` control the parallel multiplier and its cap for each instance, not the thread count. A level's `parallelism/machine` modifier contributes to parallel capacity calculations. Use `.factoryThreads(int)` to set the factory thread cap in the definition; this example does not set it.
 

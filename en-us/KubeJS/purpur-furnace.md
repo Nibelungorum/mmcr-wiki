@@ -422,7 +422,7 @@ See [API/KubeJS#machinebuilderjs](../API/KubeJS#machinebuilderjs) for details.
 | Adjustment source | Place blocks | Place blocks in level slots | Set interface values |
 | Adjusted by | Players | Players | Players / automation / network messages |
 | Affected phase | Stacked during recipe execution | Stacked during recipe execution | Recipe selection (value filtering) + runtime |
-| Adjustment granularity | Apply structure modifiers after deduplicating identical names | Resolve a consistent level from slots of the same type | Each interface block stores values for multiple types; mappings are applied individually |
+| Adjustment granularity | Count matching blocks according to the registration policy; the legacy two-argument registration counts each name once | Resolve a consistent level from slots of the same type | Each interface block stores values for multiple types; mappings are applied individually |
 | Recipe restriction | None (shared by all recipes) | `mmcr:level` entries in `requirements` | Entries of type `mmcr:smart_interface` |
 
 All three systems read signals from structures / slots / interface values, but Smart Interface affects both "whether a recipe is selected" and "recipe runtime parameters", making it the most programmatic option.

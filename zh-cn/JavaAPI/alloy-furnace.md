@@ -102,7 +102,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 | `alloy_furnace_diamond_speedup` | 钻石块 | `duration` | `INPUT` | 0.5 | `MULTIPLY` | 持续时间乘 0.5 |
 | `alloy_furnace_gold_doubling` | 金块 | `output` | `OUTPUT` | 2.0 | `MULTIPLY` | 输出数量乘 2 |
 
-最后一个 `false` 是 `affectsChance`，本例修改数量或耗时，不修改概率。金块规则的目标以源码为准是 `"output"`，不是 `"item"`。
+`Modifiers.numeric(...)` 最后一个 `false` 是 `affectsChance`，本例修改数量或耗时，不修改概率。两参数 `registerModifier(id, bundle)` 保留旧行为：两个 `M` 都放钻石块时仍只算一次，耗时乘 0.5。若将原注册改为 `registerModifier(id, bundle, true, BlockStackingMode.MULTIPLY)`，两块才会连续乘算，耗时乘 0.25。见[同一修饰符 ID 怎样叠加](../API/JavaAPI#modifier-stacking)。
 
 ### 替换位不是强制升级
 

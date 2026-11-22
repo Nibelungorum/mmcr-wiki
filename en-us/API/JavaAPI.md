@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`b2c87dcd`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/b2c87dcd78966d175f6f8266d02d16150e80430e/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -113,6 +113,8 @@ public void registerStructure(StructureSpec structure);
 public void registerLevelType(LevelTypeSpec type);
 public void registerLevel(MachineLevelSpec level);
 public void registerModifier(Identifier id, ModifierBundle modifier);
+public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
+public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode mode);
 public void registerModifierItem(Identifier itemId, Identifier modifierId);
 public Map<Identifier, StructureSpec> structures();
 public Map<Identifier, LevelTypeSpec> levelTypes();
@@ -127,6 +129,8 @@ void registerStructure(StructureSpec structure);
 void registerLevelType(LevelTypeSpec type);
 void registerLevel(MachineLevelSpec level);
 void registerModifier(Identifier id, ModifierBundle modifier);
+default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
+default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode blockMode);
 void registerModifierItem(Identifier itemId, Identifier modifierId);
 Map<Identifier, StructureSpec> structures();
 Map<Identifier, LevelTypeSpec> levelTypes();
@@ -143,6 +147,39 @@ Modifier item bindings now take item IDs rather than `ItemStack`. MMCR resolves 
 Duplicate item IDs are rejected. Freezing validates level-slot, modifier-replacement, and item-binding references; later item resolution rejects unknown or empty items. Duplicate final stack bindings also fail. Startup declaration changes require a restart.
 
 Sources: [Structure registrar](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c5a48a934bc9de3f10c794bf582175cba6ffbe61/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java), [deferred resolution and validation](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c5a48a934bc9de3f10c794bf582175cba6ffbe61/src/main/java/cn/howxu/mmcr/api/registration/StructureRegistration.java).
+
+#### Stacking modifiers with the same ID {#modifier-stacking}
+
+The last two parameters of `registerModifier` determine **how many times a modifier with the same ID applies from structure blocks and Upgrade Bus items**.
+
+| Registration | Multiple matching blocks | Upgrade Bus items | When both sources supply the same ID |
+| --- | --- | --- | --- |
+| `registerModifier(id, bundle)` | Legacy behavior: count same-named block effects once | Count eligible items | Both sources apply |
+| `registerModifier(id, bundle, false)` | One unit | One unit, regardless of item count | Take the better result for each property; do not count it twice |
+| `registerModifier(id, bundle, true)` | Count matching positions; defaults to `BlockStackingMode.ADD` | Count eligible items | Both sources apply |
+| `registerModifier(id, bundle, true, mode)` | Combine matching positions using the specified mode | Same as above; unaffected by `mode` | Both sources apply |
+
+With stacking enabled, a block counts once even if its position matches several replacement rules for the same ID. The Upgrade Bus sums the stack counts of bound items by modifier ID. With stacking disabled, if the two sources affect a property differently, each is evaluated against that property's actual base value. The lower result wins for duration and for energy, chemical, and heat inputs; the higher result wins for output, parallelism limits, and thread counts. Quantity and chance are compared separately. A property supplied by only one source is kept. For the boolean flag, `parallelized(false)` takes precedence over `true`.
+
+Consider two blocks that each reduce duration by 10%, and compare them with a fixed reduction of 10 ticks:
+
+| Rule per unit | Block mode `ADD` | Block mode `MULTIPLY` | Two eligible Upgrade Bus items |
+| --- | --- | --- | --- |
+| `MULTIPLY 0.9` | Add the changes from a factor of 1: ×0.8 | Compound the factors: ×0.81 | ×0.81 |
+| `ADD_RATIO -0.1` | Relative change: −0.2 | Relative change: 0.9² − 1 = −0.19 | Relative change: −0.2 |
+| `SUBTRACT 10` (fixed reduction of 10 ticks) | Subtract 20 ticks | Subtract 20 ticks | Subtract 20 ticks |
+
+For `n` blocks with a factor of `f` each, additive mode gives `1 + n × (f − 1)`, while multiplicative mode gives `fⁿ`. For division, first convert a nonzero divisor to its reciprocal. Fixed additions and subtractions always add up per unit; boolean flags are not raised to a power. Passing `true` to the three-argument overload omits only the **block mode**. Omitting `stackable` entirely selects legacy behavior, which is not the same as passing `false`.
+
+```java
+var speed = Modifiers.bundle(Modifiers.numeric("duration", ModifierScope.INPUT,
+        -0.1, ModifierOperation.ADD_RATIO, false));
+event.registerModifier(Identifier.parse("my_mod:speed"), speed, true, BlockStackingMode.ADD);
+```
+
+This example only registers the rule. Once `my_mod:speed` is bound to a structure replacement position, two matching positions reduce 100 ticks to 80 ticks in the absence of other modifiers.
+
+Source: [Public registration overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java), [Combining block and item counts](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/ModifierStacking.java), [Selecting a source per property](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java).
 
 ### `RegisterMachineRecipesEvent` and `RecipeRegistrar`
 
@@ -1255,7 +1292,8 @@ public static SmartModifierSpec smartHeat(String type, IoDirection io,
 ### Modifier views and enumerations
 
 ```java
-public enum ModifierOperation { ADD, MULTIPLY, SUBTRACT, DIVIDE }
+public enum ModifierOperation { ADD, MULTIPLY, SUBTRACT, DIVIDE, ADD_RATIO }
+public enum BlockStackingMode { ADD, MULTIPLY }
 public enum ModifierScope { INPUT, OUTPUT, MACHINE, RECIPE }
 // ModifierSpec：库生成的标记接口，无方法
 // NumericModifierSpec extends ModifierSpec
@@ -1303,7 +1341,7 @@ The underlying implementation validates the target/scope combination of `numeric
 
 The input variants of `smartItem` / `smartFluid` are unsupported and throw `IllegalArgumentException` during creation. Resource output helper factories normalize the target to `output`; their method names do not restrict them to a single output resource type.
 
-`apply` filters by target, direction, and the probability/quantity flag. It sums the additive terms and combines the multiplicative terms, then calculates `(original value + additive total) × multiplicative factor`. Division by 0 is ignored in the underlying calculation. `smartDuration` defaults to target `duration` with input scope; `smartEnergy` uses `energy` with input scope.
+`apply` filters by target, direction, and the probability/quantity flag. For a base value `B`, the result is `(B + net fixed change + B × sum of ADD_RATIO operands) × combined factor`, before target-specific rounding or bounds. Division by zero is ignored. Serialization retains the existing operation IDs (`ADD=0`, `MULTIPLY=1`, `SUBTRACT=2`, `DIVIDE=3`) and adds `ADD_RATIO=4`. The operand of `ADD_RATIO` is a fraction: `-0.1` subtracts 10% of the base value, rather than subtracting 0.1 ticks or multiplying by −0.1. For a duration of 100 ticks, adding 20 ticks, subtracting 10% of the base, and multiplying by 2 gives `(100 + 20 − 10) × 2 = 220` ticks. Multiple relative changes are summed first. When a smart interface explicitly uses `ModifierOperation.ADD_RATIO`, its mapping function returns this fraction. `smartDuration` defaults to target `duration` with input scope; `smartEnergy` uses `energy` with input scope.
 
 :::warning 0b4e5f32 Smart Modifier Migration
 The old `min/max/atMin/atMax` endpoint overloads have been removed in favor of `java.util.function.DoubleUnaryOperator`. The `mapping` function receives the interface's actual current value and returns an operation operand. For example, returning `0.5` with `MULTIPLY` means multiplying by `0.5`; returning `5` with `ADD` means adding `5`. Calculate any linear or piecewise curves or clamping explicitly inside the function.
@@ -1428,7 +1466,7 @@ You can still pass a `Consumer` directly, as in `start -> ...` above. All contro
 | One hook | Pass the hook a no-argument factory that returns a new `Consumer`. Each controller creates its callback the first time it runs that hook and reuses it thereafter. Passing the same factory to two hooks still creates two independent registrations. |
 | Several recipe hooks | Use `machine.recipeBehavior(factory, hooks -> ...)`. The first time a controller runs any of those hooks, it creates one `T` instance shared by all hooks in that registration. MMCR supplies the `RecipeHooks.ForInstance<T>` handle. Each `BiConsumer` receives the instance as its first argument and the current context as its second. |
 
-This counter tracks how often a controller attempts to start a recipe. The post-tick hook uses the count to update the Jade text every 20 ticks. Different controllers keep separate counts. All lanes of the same factory controller share one count; there is no separate counter per recipe.
+For a complete single-hook example, see [`CountingTick` in the pure tick tutorial](../JavaAPI/pure-tick-test-machine#stateful-tick). It implements the `accept` method of `Consumer<TickContext>`, which the controller calls. Here, two hooks share one object to track how often a controller attempts to start a recipe. The post-tick hook uses the count to update the Jade text every 20 ticks. Different controllers keep separate counts. All lanes of the same factory controller share one count; there is no separate counter per recipe.
 
 ```java
 class StartCounter {
@@ -2695,6 +2733,8 @@ Component text();
 `Lane.id()` is the stable lane ID used for requests, while `index()` is a display index; do not construct lane IDs from indices. Ordinary recipes use the base lane. Factories may contain multiple execution lanes and idle-display placeholders; pure Tick machines provide no recipe execution lanes. Recipes and failures may be absent. Check `totalTick()` before drawing progress to avoid division by zero.
 
 `RecipePresentation` provides expected outputs and per-tick energy/heat display values already scaled by parallelism; do not multiply by `parallelism()` again. `Output.resource()` is a public `runtime.OutputView`; `amount()` separately gives the expected total. Do not infer output quantities from icon stack counts. These are display values and do not prove that outputs have been committed.
+
+The built-in controller screen uses the machine's registered display name key even when the structure is unformed. If no registration is found, it falls back to the controller block's translation key. For pure tick machines, the built-in controller omits the recipe pool text line even when a pool is declared; snapshot accessor signatures such as `recipePoolIds()` are unchanged.
 
 Global `lines()` and lane `lines()` retain external text from controller/operation logic; component getters such as `TextLine.text()` and `machineName()` return copies. `TextLine.Scope` is a UI snapshot enum and is a different type from `presentation.TextScope`, which is used by text-writing entry points.
 

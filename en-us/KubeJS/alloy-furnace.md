@@ -117,9 +117,9 @@ event.registerModifier(
 api.modifier("duration", "input", 0.5, "multiply", false)
 ```
 
-Five parameters: `target` (the target), `scope` (the scope), a finite number `value`, `operation` (`add` / `multiply` / `subtract` / `divide`), and `chance` (whether to modify probability). Valid numeric target / scope combinations are `duration/input`, `energy/input`, `chemical/input`, `heat/input`, `output/output`, `parallelism/machine`, `factory_threads/machine`, and `recipe_threads/recipe`. Probability modification applies only to targets that support probability (`chemical` and `output`). There is also a boolean overload, `api.modifier('parallelized', 'recipe', true)`, without operation / chance parameters.
+Five parameters: `target` (the target), `scope` (the scope), a finite number `value`, `operation` (`add` / `multiply` / `subtract` / `divide` / `add_ratio`), and `chance` (whether to modify probability). Valid numeric target / scope combinations are `duration/input`, `energy/input`, `chemical/input`, `heat/input`, `output/output`, `parallelism/machine`, `factory_threads/machine`, and `recipe_threads/recipe`. Probability modification applies only to targets that support probability (`chemical` and `output`). There is also a boolean overload, `api.modifier('parallelized', 'recipe', true)`, without operation / chance parameters.
 
-Emerald speedup = recipe duration × 0.5. The lapis rule targets `output`, not just a particular item ID: in this example, the iron ingot count is multiplied by 2. Numeric rules from multiple distinct modifiers first aggregate addition and subtraction, then apply multiplication and division.
+Emerald speedup = recipe duration × 0.5. The lapis rule targets `output`, not just a particular item ID: in this example, the iron ingot count is multiplied by 2. Fixed changes and changes relative to the base value are summed first; multiplication and division are applied last.
 
 ### Modifier Trigger Items: `registerModifierItem(...)`
 
@@ -287,9 +287,9 @@ This recipe takes "one sword with Sharpness II" and outputs "two iron ingots wit
 
 Modifier effects are dynamically applied while the recipe runs, based on the emerald blocks / lapis blocks actually placed in the structure.
 
-If both `M` positions contain emerald blocks, the same-named modifier declared by this structure is counted only once, so duration is still multiplied by 0.5. During collection, the controller deduplicates by modifier name using `putIfAbsent`, rather than multiplying repeatedly for each position.
+If both `M` positions contain emerald blocks, the same-named modifier declared by this structure is counted only once, so duration is still multiplied by 0.5.
 
-Modifiers with different IDs can stack; for example, one emerald block plus one lapis block can both speed up processing and increase output. If a design requires repeated stacking, explicitly create distinct modifier identities rather than assuming that placing more blocks with the same modifier name will automatically apply it repeatedly.
+Modifiers with different IDs can stack; for example, one emerald block plus one lapis block can both speed up processing and increase output. To compound the same speed modifier across both `M` positions, see the [stacking policy](../API/KubeJS#modifier-stacking).
 
 ### Data-Driven Recipe Fields
 
@@ -350,7 +350,7 @@ This example's machine declares the `mmcr_kubejs:kubejs_alloy_furnace` recipe po
 - [KubeJSApi: Modifier Values, Definitions, and Replacement Predicate Conversion](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)
 - [MMCRStartupEventJS: Startup Registration Entry Points](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)
 - [MachineModifier: Targets, Probability, and Combined Operations](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)
-- [MachineControllerBlockEntity: Same-Name Deduplication in collectFoundModifiers](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java#L2914-L2934)
+- [MachineControllerBlockEntity: Collecting matching blocks by registration policy](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java)
 - [JSON Parser](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipeJson.java) / [Item Requirement Codec](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/requirement/ItemRequirement.java)
 
 ## Further Reading

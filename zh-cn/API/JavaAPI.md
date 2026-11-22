@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`b2c87dcd`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/b2c87dcd78966d175f6f8266d02d16150e80430e/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties)。
 
 ## 包路径与边界
 
@@ -113,6 +113,8 @@ public void registerStructure(StructureSpec structure);
 public void registerLevelType(LevelTypeSpec type);
 public void registerLevel(MachineLevelSpec level);
 public void registerModifier(Identifier id, ModifierBundle modifier);
+public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
+public void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode mode);
 public void registerModifierItem(Identifier itemId, Identifier modifierId);
 public Map<Identifier, StructureSpec> structures();
 public Map<Identifier, LevelTypeSpec> levelTypes();
@@ -127,6 +129,8 @@ void registerStructure(StructureSpec structure);
 void registerLevelType(LevelTypeSpec type);
 void registerLevel(MachineLevelSpec level);
 void registerModifier(Identifier id, ModifierBundle modifier);
+default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable);
+default void registerModifier(Identifier id, ModifierBundle modifier, boolean stackable, BlockStackingMode blockMode);
 void registerModifierItem(Identifier itemId, Identifier modifierId);
 Map<Identifier, StructureSpec> structures();
 Map<Identifier, LevelTypeSpec> levelTypes();
@@ -143,6 +147,39 @@ Map<Identifier, Identifier> modifierItemIds();
 重复物品 ID 会被拒绝；窗口冻结时校验等级槽位、修饰符替换和物品绑定的声明引用，稍后解析物品时拒绝未知或空物品。重复的最终物品绑定也会报错。启动声明修改后需重启。
 
 源码：[结构注册器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c5a48a934bc9de3f10c794bf582175cba6ffbe61/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[延迟解析与校验](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c5a48a934bc9de3f10c794bf582175cba6ffbe61/src/main/java/cn/howxu/mmcr/api/registration/StructureRegistration.java)。
+
+#### 同一修饰符 ID 的叠加机制 {#modifier-stacking}
+
+`registerModifier` 的后两个参数决定**同一 ID 从结构方块和升级总线生效几次**。
+
+| 注册方式 | 多个匹配方块 | 升级总线物品 | 方块和物品同时提供同一 ID |
+| --- | --- | --- | --- |
+| `registerModifier(id, bundle)` | 旧行为：同名方块效果一次 | 按有效物品数量计算 | 两边都生效 |
+| `registerModifier(id, bundle, false)` | 一份 | 一份，不随数量增加 | 逐属性择优，不重复计算 |
+| `registerModifier(id, bundle, true)` | 按匹配位置数，默认 `BlockStackingMode.ADD` | 按有效物品数量计算 | 两边都生效 |
+| `registerModifier(id, bundle, true, mode)` | 按匹配位置数，以指定模式合并 | 与上一行相同，不受 `mode` 影响 | 两边都生效 |
+
+开启叠加时，同一位置即使匹配同一 ID 的多条替换规则也只算一个方块；升级总线则按修饰符 ID 汇总已绑定物品的栈内件数。关闭叠加时，若两个来源给同一属性的效果不同，分别用该属性的实际基础值计算：耗时、能量输入、化学品输入和热量输入取较小结果，输出、并行上限和线程数取较大结果。数量与概率分别比较；某项只有一边提供就保留那一边；布尔 `parallelized(false)` 优先于 `true`。
+
+以两个方块各减少 10% 耗时为例：
+
+| 单位规则 | 方块模式 `ADD` | 方块模式 `MULTIPLY` | 升级总线计两件时 |
+| --- | --- | --- | --- |
+| `MULTIPLY 0.9` | 倍率相对 1 的变化相加：×0.8 | 倍率连乘：×0.81 | ×0.81 |
+| `ADD_RATIO -0.1` | 相对量 −0.2 | 相对量为 0.9² − 1，即 −0.19 | 相对量 −0.2 |
+| `SUBTRACT 10`（固定减 10 tick） | 减 20 tick | 减 20 tick | 减 20 tick |
+
+一般地，`n` 个倍率为 `f` 的方块在加法模式得到 `1 + n × (f − 1)`，在乘法模式得到 `fⁿ`；除法先把非零除数换成倒数。固定加减始终按份数相加，布尔开关不做乘方。三参数重载的 `true` 只省略**方块模式**；省略整个 `stackable` 参数则回到旧行为，不等于传 `false`。
+
+```java
+var speed = Modifiers.bundle(Modifiers.numeric("duration", ModifierScope.INPUT,
+        -0.1, ModifierOperation.ADD_RATIO, false));
+event.registerModifier(Identifier.parse("my_mod:speed"), speed, true, BlockStackingMode.ADD);
+```
+
+该示例只注册规则。把 `my_mod:speed` 绑定到结构替换位后，两个匹配位置会把 100 tick 减到 80 tick（无其他修饰时）。
+
+源码：[公共注册重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/publicapi/registration/StructureRegistrar.java)、[按方块与物品数量合并规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/ModifierStacking.java)、[按属性选择来源](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)。
 
 ### `RegisterMachineRecipesEvent` 与 `RecipeRegistrar`
 
@@ -1255,7 +1292,8 @@ public static SmartModifierSpec smartHeat(String type, IoDirection io,
 ### 修饰符视图与枚举
 
 ```java
-public enum ModifierOperation { ADD, MULTIPLY, SUBTRACT, DIVIDE }
+public enum ModifierOperation { ADD, MULTIPLY, SUBTRACT, DIVIDE, ADD_RATIO }
+public enum BlockStackingMode { ADD, MULTIPLY }
 public enum ModifierScope { INPUT, OUTPUT, MACHINE, RECIPE }
 // ModifierSpec：库生成的标记接口，无方法
 // NumericModifierSpec extends ModifierSpec
@@ -1303,7 +1341,7 @@ NumericModifierSpec toModifier(float value);
 
 `smartItem` / `smartFluid` 的输入侧不受支持，创建时抛 `IllegalArgumentException`；资源输出侧快捷工厂会将目标归一为 `output`，不是仅按方法名限定一种输出资源。
 
-`apply` 按 target、方向和概率/数量标志筛选：累加加减项、累乘乘除项，最后计算 `(原值 + 加减总量) × 乘除总量`。除数 0 在底层计算中被忽略。`smartDuration` 默认目标 `duration`、输入 scope；`smartEnergy` 为 `energy`、输入 scope。
+`apply` 按 target、方向和概率/数量标志筛选。设本次计算的基础值为 `B`，结果为 `(B + 固定加减总量 + B × ADD_RATIO 总和) × 乘除因子`，再按目标取整或限制范围；除数 0 忽略。底层序列化保留原有操作编号（`ADD=0`、`MULTIPLY=1`、`SUBTRACT=2`、`DIVIDE=3`），新操作 `ADD_RATIO=4`。`ADD_RATIO` 的操作数是比例，`-0.1` 表示减去基础值的 10%，不是减 0.1 tick，也不是乘以 −0.1。比如耗时 100 tick，固定加 20、相对减 10%、再乘 2，得到 `(100 + 20 − 10) × 2 = 220` tick。多条相对量先相加。智能接口显式指定 `ModifierOperation.ADD_RATIO` 时，映射函数也返回这个比例。`smartDuration` 默认目标 `duration`、输入 scope；`smartEnergy` 为 `energy`、输入 scope。
 
 :::warning 0b4e5f32 智能修饰符迁移
 旧的 `min/max/atMin/atMax` 端点参数重载已删除，改用 `java.util.function.DoubleUnaryOperator`：`mapping` 接收接口当前实际值，返回运算操作数。例如 `MULTIPLY` 下返回 `0.5` 表示乘以 `0.5`，`ADD` 下返回 `5` 表示加 `5`。需要线性、分段曲线或限幅时，在函数内明确计算。
@@ -1428,7 +1466,7 @@ machine.recipeBehavior(hooks -> hooks
 | 单个钩子 | 给该钩子传无参工厂，由它返回新的 `Consumer`。同一控制器首次执行这个钩子时创建回调，以后复用。即使给两个钩子传同一个工厂，它们也是两次独立注册。 |
 | 多个配方钩子 | 用 `machine.recipeBehavior(factory, hooks -> ...)`。首次执行其中任一钩子时创建一个 `T`，同一次配置里的所有钩子共享它。`RecipeHooks.ForInstance<T>` 由 MMCR 提供；每个 `BiConsumer` 的第一个参数是该实例，第二个是本次调用的上下文。 |
 
-例如，下面的计数器记录本控制器尝试启动配方的次数，后置钩子每 20 tick 用它更新 Jade 文本。两个控制器各有一份计数；同一工厂控制器的所有工作线程（lane）共享这一份，不是每条配方各有一份。
+单个钩子的完整例子见[纯 Tick 教程的 `CountingTick`](../JavaAPI/pure-tick-test-machine#stateful-tick)：它实现 `Consumer<TickContext>` 的 `accept` 方法，由控制器调用。下面则用两个钩子共享一个对象，记录本控制器尝试启动配方的次数，后置钩子每 20 tick 用它更新 Jade 文本。两个控制器各有一份计数；同一工厂控制器的所有工作线程（lane）共享这一份，不是每条配方各有一份。
 
 ```java
 class StartCounter {
@@ -2695,6 +2733,8 @@ Component text();
 `Lane.id()` 是请求用的稳定通道标识，`index()` 是展示索引；不要自行用索引拼通道 ID。普通配方使用基础通道，工厂可包含多条执行通道及空闲展示占位，纯 Tick 不提供配方执行通道。配方与失败都可缺失，绘制进度前应检查 `totalTick()`，不要除以零。
 
 `RecipePresentation` 提供已按并行数缩放的预期输出与每 tick 能量 / 热量展示，不要再次乘 `parallelism()`。`Output.resource()` 是公共 `runtime.OutputView`，`amount()` 单独给出预期总量，不应从图标堆栈数量推算产量；这些都是展示数据，不证明输出已经提交。
+
+内置控制器界面在结构未成型时也使用注册的机器显示名键；找不到注册声明时回退到控制器方块的翻译键。纯 Tick 机器即使声明了配方池，内置控制器也不显示配方池文本行，这不改变 `recipePoolIds()` 等快照访问器的签名。
 
 全局 `lines()` 与通道 `lines()` 保留来自控制器 / 操作逻辑的外部文本；`TextLine.text()`、`machineName()` 等组件读取返回副本。`TextLine.Scope` 是 UI 快照中的枚举，与文本写入入口使用的 `presentation.TextScope` 分属不同类型。
 

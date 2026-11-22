@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`6f9d7070`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。此外还有客户端配方说明事件。
 
@@ -368,6 +368,40 @@ MMCREvents.startup(event => {
 })
 ```
 
+#### `registerModifier(id, definition, stackable[, blockMode]) → void` {#modifier-stacking}
+
+新增重载的参数类型如下，均返回 `void`：
+
+```java
+void registerModifier(String id, ModifierDefinition definition, boolean stackable);
+void registerModifier(Identifier id, ModifierDefinition definition, boolean stackable);
+void registerModifier(String id, ModifierDefinition definition, boolean stackable, String blockMode);
+void registerModifier(Identifier id, ModifierDefinition definition, boolean stackable, String blockMode);
+```
+
+两参数、三参数和四参数版本的 `id` 都可以是字符串或 `Identifier`。`stackable` 是布尔值；`blockMode` 是区分大小写的字符串，只接受 `"add"` 或 `"multiply"`。即使 `stackable` 为 `false`，传入未知模式也会抛出 `IllegalArgumentException`。
+
+| 调用 | 同一修饰器 ID 的行为 |
+| --- | --- |
+| `registerModifier(id, definition)` | 保留旧行为：同名结构方块只算一次，升级总线按有效物品数计算，两种来源都可生效。 |
+| `registerModifier(id, definition, false)` | 方块和物品各最多计一份；两边都有时，按每个属性的实际基础值择优，不把两份相加。 |
+| `registerModifier(id, definition, true)` | 不同匹配位置分别计数，同一位置同一 ID 只算一次。默认方块模式为 `"add"`。 |
+| `registerModifier(id, definition, true, blockMode)` | 同上，可指定方块按倍率差相加（`"add"`）或倍率连乘（`"multiply"`）。升级总线的算法不随方块模式改变。 |
+
+```javascript
+MMCREvents.startup(event => {
+    const api = event.getAPI()
+    const speed = api.modifierDefinition([
+        api.modifier("duration", "input", -0.1, "add_ratio", false)
+    ])
+    event.registerModifier("example:speed", speed, true, "multiply")
+})
+```
+
+这里的 `"add_ratio"` 指定**一个单位对基础耗时的影响**；`"multiply"` 指定**同一 ID 的多个结构方块怎样合并**。把该 ID 绑定到结构替换位后，若基础耗时为 100 tick 且没有其他修饰，两个匹配方块得到 81 tick；换成 `"add"` 则为 80 tick。如果改用两件已绑定的升级物品而不放方块，两个 −0.1 相加，同样得到 80 tick。固定加减值在两种方块模式下都按份数相加。等级修饰符与智能接口映射不按注册方块数折算。
+
+逐属性择优规则和方块、物品的运算对照见 [Java API：同一修饰符 ID 怎样叠加](./JavaAPI#modifier-stacking)。源码：[启动事件重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)、[Rhino 注册与智能接口用例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java)。
+
 #### `registerModifierItem(String itemId, String modifierId) → void`
 
 - **参数表**：`itemId`（`String`）— 触发物品的资源 ID，普通物品和方块物品均可；`modifierId`（`String`）— 修饰器 ID，须在窗口冻结前注册。
@@ -589,6 +623,7 @@ machine.durationByInterface("temperature", value => 2 - value * 0.015, operation
 | `MULTIPLY` | `RecipeModifier.Operation` | 乘法。 |
 | `SUBTRACT` | `RecipeModifier.Operation` | 减法。 |
 | `DIVIDE` | `RecipeModifier.Operation` | 除法。 |
+| `ADD_RATIO` | `RecipeModifier.Operation` | 按基础值的比例加减；`-0.1` 表示减 10%。 |
 
 #### 字符串与数字
 
@@ -1371,7 +1406,7 @@ const output = api.fluidOutputRequirement("minecraft:lava", 250, 0.5)
 
 ##### `modifier(String target, String scope, double value, String operation, boolean chance) → MachineModifier.Numeric`
 
-- **参数表**：`target`（`String`）— `duration`、`energy`、`chemical`、`heat`、`output`、`parallelism`、`factory_threads` 或 `recipe_threads`；`scope`（`String`）— 该目标对应的 `input`、`output`、`machine` 或 `recipe` 作用域；`value`（`double`）— 修饰数值；`operation`（`String`）— `add`、`multiply`、`subtract` 或 `divide`；`chance`（`boolean`）— 是否作用于输出 / 化学品概率。
+- **参数表**：`target`（`String`）— `duration`、`energy`、`chemical`、`heat`、`output`、`parallelism`、`factory_threads` 或 `recipe_threads`；`scope`（`String`）— 该目标对应的 `input`、`output`、`machine` 或 `recipe` 作用域；`value`（`double`）— 修饰数值；`operation`（`String`）— `add`、`multiply`、`subtract`、`divide` 或 `add_ratio`；`chance`（`boolean`）— 是否作用于输出 / 化学品概率。
 - **返回**：数值型机器修饰项。
 - **抛出**：`IllegalArgumentException`：目标与作用域不匹配、操作未知、数值非有限，或目标不支持 `chance`。
 - **默认值**：无；`target` 和 `scope` 必须提供。
@@ -1380,6 +1415,8 @@ const output = api.fluidOutputRequirement("minecraft:lava", 250, 0.5)
 ```javascript
 const modifier = api.modifier("duration", "input", 0.5, "multiply", false)
 ```
+
+`add_ratio` 的操作数是原始基础值的比例。对同一目标、作用域和概率/数量标志，结果为 `(基础值 + 固定加减总量 + 基础值 × 相对量总和) × 乘除因子`，再按目标取整或限制范围。例：基础耗时 100 tick、`add` 20、`add_ratio` −0.1、`multiply` 2，得到 220 tick，不是 216 tick。
 
 数值目标与作用域对应关系：`duration` / `energy` / `chemical` / `heat` 使用 `input`；`output` 使用 `output`；`parallelism` / `factory_threads` 使用 `machine`；`recipe_threads` 使用 `recipe`。`chemical` 支持 `chance`，`heat` 不支持。`parallelized` 是布尔目标，使用下方的布尔重载。
 
@@ -2357,7 +2394,7 @@ machine.shareSmartInterface(true)
 
 函数必须只依赖输入值、返回有限数值；不要读取世界、随机数、时间或修改外部状态。库不自动插值或夹紧；需要分段或限幅时写在函数里。`smartInterface(type, min, max)` 仍声明接口值范围，但不再给修饰函数提供端点映射。
 
-所有方法均返回当前 `MachineBuilderJS`。不传操作时为 `MULTIPLY`；支持操作重载的方法可显式传 `api.modifierOperation()` 的 `ADD` / `MULTIPLY` / `SUBTRACT` / `DIVIDE`，不是任意字符串。数量型物品、流体、化学品与热量快捷方法没有额外的操作参数重载。资源输出方法会将目标归一为 `output`，不能仅凭方法名认为它只影响一种输出资源。
+所有方法均返回当前 `MachineBuilderJS`。不传操作时为 `MULTIPLY`；支持操作重载的方法可显式传 `api.modifierOperation()` 的 `ADD` / `MULTIPLY` / `SUBTRACT` / `DIVIDE` / `ADD_RATIO`，不是任意字符串。例如 `.durationByInterface("signal", v => -v / 10, api.modifierOperation().ADD_RATIO)` 在接口值为 1 时减去基础耗时的 10%。数量型物品、流体、化学品与热量快捷方法没有额外的操作参数重载。资源输出方法会将目标归一为 `output`。
 
 创建声明时校验接口类型名、目标与概率标志，不执行映射函数。`mapping` 为 `null` 时抛 `NullPointerException`；类型名空白或目标组合不受支持时抛 `IllegalArgumentException`。在求值时，非有限输入或 `NaN` / 正负无穷返回值会被拒绝；函数抛出的异常不在注册时提前发现。控制器刷新智能修饰符时求值，不保证每 tick 调用；单条映射求值抛 `RuntimeException` 时记录错误并跳过该条，其他规则继续处理。每个有对应类型值的接口方块都会逐条生成修饰符，多条规则仍会叠加，不会按函数中的区间自动互斥选择。JEI 仅展示函数映射元数据，不采样函数或展示旧端点区间。
 

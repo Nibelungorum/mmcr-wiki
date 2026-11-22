@@ -102,7 +102,7 @@ public static void registerStructures(RegisterMachineStructuresEvent event) {
 | `alloy_furnace_diamond_speedup` | Diamond Block | `duration` | `INPUT` | 0.5 | `MULTIPLY` | Duration multiplied by 0.5 |
 | `alloy_furnace_gold_doubling` | Gold Block | `output` | `OUTPUT` | 2.0 | `MULTIPLY` | Output count multiplied by 2 |
 
-The final `false` is `affectsChance`; this example changes quantity or time, not probability. The gold block rule's target is, according to the source code, `"output"`, not `"item"`.
+The final `false` in `Modifiers.numeric(...)` is `affectsChance`: this example changes quantity or duration, not probability. The two-argument `registerModifier(id, bundle)` retains legacy behavior. Even with diamond blocks in both `M` positions, the modifier counts once, multiplying duration by 0.5. Changing the original registration to `registerModifier(id, bundle, true, BlockStackingMode.MULTIPLY)` makes the two factors compound, multiplying duration by 0.25. See [Stacking modifiers with the same ID](../API/JavaAPI#modifier-stacking).
 
 ### Replacement Positions Are Not Mandatory Upgrades
 

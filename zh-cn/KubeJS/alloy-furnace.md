@@ -117,9 +117,9 @@ event.registerModifier(
 api.modifier("duration", "input", 0.5, "multiply", false)
 ```
 
-五个参数：`target`（目标）、`scope`（作用域）、有限数 `value`、`operation`（`add` / `multiply` / `subtract` / `divide`）、`chance`（是否修饰概率）。有效数值目标 / 作用域组合为 `duration/input`、`energy/input`、`chemical/input`、`heat/input`、`output/output`、`parallelism/machine`、`factory_threads/machine`、`recipe_threads/recipe`。概率修饰仅适用于支持概率的目标（`chemical` 与 `output`）。另有布尔重载 `api.modifier('parallelized', 'recipe', true)`，不带 operation / chance 参数。
+五个参数：`target`（目标）、`scope`（作用域）、有限数 `value`、`operation`（`add` / `multiply` / `subtract` / `divide` / `add_ratio`）、`chance`（是否修饰概率）。有效数值目标 / 作用域组合为 `duration/input`、`energy/input`、`chemical/input`、`heat/input`、`output/output`、`parallelism/machine`、`factory_threads/machine`、`recipe_threads/recipe`。概率修饰仅适用于支持概率的目标（`chemical` 与 `output`）。另有布尔重载 `api.modifier('parallelized', 'recipe', true)`，不带 operation / chance 参数。
 
-绿宝石加速 = 配方耗时 × 0.5。青金石规则针对 `output`，不只是某个物品 ID：本例的铁锭数量 × 2。多个不同修饰器的数值规则先汇总加减，再应用乘除。
+绿宝石加速 = 配方耗时 × 0.5。青金石规则针对 `output`，不只是某个物品 ID：本例的铁锭数量 × 2。固定加减和相对于基础值的增减先汇总，最后才应用乘除。
 
 ### 修饰器触发物品 `registerModifierItem(...)`
 
@@ -287,9 +287,9 @@ ServerEvents.recipes( event => {
 
 修饰器效果在配方运行时由结构里实际摆的绿宝石块 / 青金石块动态叠加。
 
-如果两个 `M` 都放绿宝石块，这份结构声明的同名修饰器只计一次，耗时仍为 × 0.5。控制器收集时按修饰器名称 `putIfAbsent` 去重，不是按位置重复乘算。
+如果两个 `M` 都放绿宝石块，这份结构声明的同名修饰器只计一次，耗时仍为 × 0.5。
 
-不同 ID 的修饰器可以叠加，例如一个绿宝石块加一个青金石块可同时加速与增产。若需要可重复叠加的设计，应明确建立不同修饰器身份，而不是假设多放同名方块会自动重复应用。
+不同 ID 的修饰器可以叠加，例如一个绿宝石块加一个青金石块可同时加速与增产。要让两个 `M` 上的同一加速修饰器重复乘算，见[叠加策略](../API/KubeJS#modifier-stacking)。
 
 ### 数据驱动配方字段
 
@@ -350,7 +350,7 @@ ServerEvents.recipes( event => {
 - [KubeJSApi：修饰器数值、定义与替换谓词转换](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)
 - [MMCRStartupEventJS：启动期注册入口](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java)
 - [MachineModifier：目标、概率与组合运算](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)
-- [MachineControllerBlockEntity：collectFoundModifiers 的同名去重](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java#L2914-L2934)
+- [MachineControllerBlockEntity：按注册策略收集匹配方块](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/internal/tile/MachineControllerBlockEntity.java)
 - [JSON 解析器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipeJson.java) / [物品需求 codec](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/requirement/ItemRequirement.java)
 
 ## 延伸阅读

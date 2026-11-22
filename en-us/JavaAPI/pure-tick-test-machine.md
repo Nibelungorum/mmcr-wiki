@@ -56,6 +56,8 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 
 `ControllerTexts.register` binds a text callback and returns a registration handle that can be `unregister()`ed. It registers two `CONTROLLER` text lines here, then the runtime callback updates them with `replace`. The registration callback's `ControllerTextContext` and the machine tick callback's `TickContext` are different interfaces.
 
+### Keeping a separate count for each controller {#stateful-tick}
+
 This example passes a stateless `Consumer<TickContext>` directly to `serverTick`. To count how many ticks each machine has run, pass a factory instead: `h.serverTick(RunTimer::new)` creates a `RunTimer` the first time each controller runs the hook. In contrast, `h.serverTick(new RunTimer())` shares one counter among all controllers using the same machine definition.
 
 ```java
@@ -73,7 +75,9 @@ class RunTimer implements java.util.function.Consumer<TickContext> {
 machine.tickBehavior(h -> h.serverTick(RunTimer::new));
 ```
 
-This uses only the public API; there is no need to implement the underlying `MachineBehavior.TickCallback`.
+The [stateful pure tick example, `STATEFUL_PURE_TICK_MACHINE`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/org/nibelungorum/builtin/STATEFUL_PURE_TICK_MACHINE.java), registers `CountingTick::new` in the same way. The class implements the Java interface `Consumer<TickContext>`; it does not need to extend an MMCR class. The interface method `void accept(T value)` becomes `public void accept(TickContext context)` here. `@Override` asks the compiler to check the signature; it neither registers nor triggers the callback. The controller calls the factory to create the object the first time it runs the hook. On each invocation it passes the current context to that object's `accept` method.
+
+`CountingTick` attempts to process a batch every 40 ticks. It increments its instance field `completedBatches` only after successfully committing the conversion of an iron ingot into a gold nugget. Two controllers keep separate counts, and a fresh instance starts at zero after an unload. To keep the count across unloads, explicitly write it to the bound data store and read it back.
 
 This example calls `allowMultithreading()` and sets a `maxParallelism` limit, but does not call `parallelizable(true)`; setting a limit does not enable parallel processing. The single item conversion in the callback is still explicitly written as 1 iron ingot and 1 gold nugget, and does not automatically become an arbitrary quantity because of `maxParallelism`.
 

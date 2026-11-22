@@ -56,6 +56,8 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 
 `ControllerTexts.register` 绑定文本回调，并返回可 `unregister()` 的注册句柄。此处注册两行 `CONTROLLER` 文本，运行回调再用 `replace` 更新。注册回调的 `ControllerTextContext` 与机器 Tick 回调的 `TickContext` 是不同接口。
 
+### 每个控制器独立计数 {#stateful-tick}
+
 本例把无状态的 `Consumer<TickContext>` 直接传给 `serverTick`。若要用字段记录每台机器已执行的 tick 数，可改传工厂：`h.serverTick(RunTimer::new)` 在每个控制器首次执行钩子时创建一个 `RunTimer`，而 `h.serverTick(new RunTimer())` 会让使用同一机器定义的控制器共用一个计数器。
 
 ```java
@@ -73,7 +75,9 @@ class RunTimer implements java.util.function.Consumer<TickContext> {
 machine.tickBehavior(h -> h.serverTick(RunTimer::new));
 ```
 
-这里使用的都是公共 API，无需实现底层 `MachineBehavior.TickCallback`。
+实际的[有状态纯 Tick 示例 `STATEFUL_PURE_TICK_MACHINE`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/org/nibelungorum/builtin/STATEFUL_PURE_TICK_MACHINE.java) 用同一方式注册 `CountingTick::new`。它实现的是 Java 接口 `Consumer<TickContext>`，不需要继承 MMCR 类。接口规定的方法 `void accept(T value)` 在这里就是 `public void accept(TickContext context)`；`@Override` 让编译器检查签名，不负责注册或触发回调。控制器首次执行钩子时才调用工厂创建对象，此后每次执行都把本次上下文交给该对象的 `accept`。
+
+`CountingTick` 每 40 tick 尝试加工，只有成功提交铁锭到金粒的转换才增加实例字段 `completedBatches`。两个控制器各自计数；卸载后新建的实例从零开始。要跨卸载保存计数，需自行写入并读回已绑定的数据存储。
 
 本例调用了 `allowMultithreading()` 并设置 `maxParallelism` 上限，但没有调用 `parallelizable(true)`；设置上限不等于开启并行。回调里的一次物品转换仍显式写为 1 个铁锭、1 个金粒，不会因为 `maxParallelism` 就自动变成任意数量。
 

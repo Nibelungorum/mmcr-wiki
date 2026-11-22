@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`6f9d7070`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`8753ddf3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. There are also client-side recipe information events.
 
@@ -368,6 +368,40 @@ MMCREvents.startup(event => {
 })
 ```
 
+#### `registerModifier(id, definition, stackable[, blockMode]) → void` {#modifier-stacking}
+
+The new overloads all return `void`:
+
+```java
+void registerModifier(String id, ModifierDefinition definition, boolean stackable);
+void registerModifier(Identifier id, ModifierDefinition definition, boolean stackable);
+void registerModifier(String id, ModifierDefinition definition, boolean stackable, String blockMode);
+void registerModifier(Identifier id, ModifierDefinition definition, boolean stackable, String blockMode);
+```
+
+The two-, three-, and four-argument versions all accept either a string or an `Identifier` for `id`. `stackable` is a boolean. `blockMode` is a case-sensitive string: only `"add"` and `"multiply"` are accepted. An unknown mode throws `IllegalArgumentException` even if `stackable` is `false`.
+
+| Call | How the same modifier ID applies |
+| --- | --- |
+| `registerModifier(id, definition)` | Legacy behavior: same-named structure blocks count once, the Upgrade Bus counts eligible items, and both sources can apply. |
+| `registerModifier(id, definition, false)` | Count at most one unit from blocks and one from items. If both are present, keep the better result for each property at its actual base value rather than adding the two. |
+| `registerModifier(id, definition, true)` | Count distinct matching positions. The same ID counts once per position. The default block mode is `"add"`. |
+| `registerModifier(id, definition, true, blockMode)` | Count positions as above, but choose whether blocks add their changes from a neutral factor of 1 (`"add"`) or compound their factors (`"multiply"`). The Upgrade Bus calculation is independent of the block mode. |
+
+```javascript
+MMCREvents.startup(event => {
+    const api = event.getAPI()
+    const speed = api.modifierDefinition([
+        api.modifier("duration", "input", -0.1, "add_ratio", false)
+    ])
+    event.registerModifier("example:speed", speed, true, "multiply")
+})
+```
+
+Here, `"add_ratio"` specifies **how one unit affects the base duration**; `"multiply"` specifies **how multiple structure blocks with the same ID combine**. Once the ID is bound to a structure replacement position, two matching blocks reduce a base duration of 100 ticks to 81 ticks if no other modifiers apply. Switching the block mode to `"add"` gives 80 ticks. With two bound upgrade items instead of blocks, the two −0.1 operands add up, also giving 80 ticks. Fixed additions and subtractions add up per unit in either block mode. The number of registered blocks does not scale level modifiers or smart interface mappings.
+
+For the selection rules and a comparison of block and item arithmetic, see [Java API: Stacking modifiers with the same ID](./JavaAPI#modifier-stacking). Source: [Startup event overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/main/java/cn/howxu/mmcr/compat/kubejs/MMCRStartupEventJS.java), [Rhino registration and smart interface examples](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8753ddf34d20873c5fcfe9014fe78904efd295d3/src/test/java/cn/howxu/mmcr/compat/kubejs/StartupRegistryReferenceTest.java).
+
 #### `registerModifierItem(String itemId, String modifierId) → void`
 
 - **Parameters**: `itemId` (`String`) — Resource ID of an ordinary item or block item; `modifierId` (`String`) — Modifier ID, which must be registered before the window freezes.
@@ -589,6 +623,7 @@ The fully qualified direction type is `cn.howxu.mmcr.api.recipe.modifier.RecipeM
 | `MULTIPLY` | `RecipeModifier.Operation` | Multiplication. |
 | `SUBTRACT` | `RecipeModifier.Operation` | Subtraction. |
 | `DIVIDE` | `RecipeModifier.Operation` | Division. |
+| `ADD_RATIO` | `RecipeModifier.Operation` | Add a fraction of the base value; `-0.1` subtracts 10%. |
 
 #### Strings and Numbers
 
@@ -1371,7 +1406,7 @@ const output = api.fluidOutputRequirement("minecraft:lava", 250, 0.5)
 
 ##### `modifier(String target, String scope, double value, String operation, boolean chance) → MachineModifier.Numeric`
 
-- **Parameters**: `target` (`String`) — `duration`, `energy`, `chemical`, `heat`, `output`, `parallelism`, `factory_threads`, or `recipe_threads`; `scope` (`String`) — the target's corresponding `input`, `output`, `machine`, or `recipe` scope; `value` (`double`) — modifier value; `operation` (`String`) — `add`, `multiply`, `subtract`, or `divide`; `chance` (`boolean`) — whether to affect output/chemical probabilities.
+- **Parameters**: `target` (`String`) — `duration`, `energy`, `chemical`, `heat`, `output`, `parallelism`, `factory_threads`, or `recipe_threads`; `scope` (`String`) — the target's corresponding `input`, `output`, `machine`, or `recipe` scope; `value` (`double`) — modifier value; `operation` (`String`) — `add`, `multiply`, `subtract`, `divide`, or `add_ratio`; `chance` (`boolean`) — whether to affect output/chemical probabilities.
 - **Returns**: A numeric machine modifier.
 - **Throws**: `IllegalArgumentException` if the target and scope do not match, the operation is unknown, the value is not finite, or the target does not support `chance`.
 - **Defaults**: None; `target` and `scope` are required.
@@ -1380,6 +1415,8 @@ const output = api.fluidOutputRequirement("minecraft:lava", 250, 0.5)
 ```javascript
 const modifier = api.modifier("duration", "input", 0.5, "multiply", false)
 ```
+
+The operand of `add_ratio` is a fraction of the original base value. For the same target, scope, and probability/quantity flag, the result is `(base + net fixed change + base × sum of relative changes) × combined factor`, before target-specific rounding or bounds. For a base duration of 100 ticks, `add` 20, `add_ratio` −0.1, and `multiply` 2 give 220 ticks, not 216.
 
 Numeric targets map to scopes as follows: `duration` / `energy` / `chemical` / `heat` use `input`; `output` uses `output`; `parallelism` / `factory_threads` use `machine`; `recipe_threads` uses `recipe`. `chemical` supports `chance`, but `heat` does not. `parallelized` is a boolean target; use the boolean overload below.
 
@@ -2357,7 +2394,7 @@ The old `min/max/atMin/atMax` endpoint overloads of `XxxByInterface` have been r
 
 Functions must depend only on the input value and return a finite number. Do not read the world, random numbers, or time, or modify external state. The library does not interpolate or clamp automatically; implement any piecewise logic or clamping inside the function. `smartInterface(type, min, max)` still declares the interface value range, but no longer provides endpoint mappings for modifier functions.
 
-All methods return the current `MachineBuilderJS`. Omitting the operation uses `MULTIPLY`. Methods with an operation overload accept `ADD` / `MULTIPLY` / `SUBTRACT` / `DIVIDE` from `api.modifierOperation()`, not arbitrary strings. Item, fluid, chemical, and heat quantity helpers have no additional operation-parameter overload. Resource output methods normalize the target to `output`, so their names do not restrict them to a single output resource type.
+All methods return the current `MachineBuilderJS`. Omitting the operation uses `MULTIPLY`. Methods with an operation overload accept `ADD` / `MULTIPLY` / `SUBTRACT` / `DIVIDE` / `ADD_RATIO` from `api.modifierOperation()`, not arbitrary strings. For example, `.durationByInterface("signal", v => -v / 10, api.modifierOperation().ADD_RATIO)` subtracts 10% of the base duration when the interface value is 1. Item, fluid, chemical, and heat quantity helpers have no additional operation-parameter overload. Resource output methods normalize the target to `output`.
 
 Creating a declaration validates the interface type name, target, and chance flag without executing the mapping function. A `null` `mapping` throws `NullPointerException`; a blank type name or unsupported target combination throws `IllegalArgumentException`. Nonfinite inputs or results of `NaN` / positive or negative infinity are rejected during evaluation; exceptions from the function are not detected in advance during registration. The controller evaluates functions when refreshing smart modifiers, not necessarily every tick. If an individual mapping throws `RuntimeException`, it logs the error, skips that modifier, and continues with other rules. Each interface block with a value of the corresponding type generates modifiers for each rule. Multiple rules still stack; they are not automatically selected mutually exclusively by ranges inside the functions. JEI displays only function mapping metadata, without sampling functions or displaying the old endpoint ranges.
 

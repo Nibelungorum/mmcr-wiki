@@ -114,7 +114,7 @@ event.registerModifier(
 api.modifier("duration", "input", 0.5, "multiply", false)
 ```
 
-Five parameters: `target` (the target), `scope` (the scope), a finite number `value`, `operation` (`add` / `multiply` / `subtract` / `divide` / `add_ratio`), and `chance` (whether to modify probability). Valid numeric target / scope combinations are `duration/input`, `energy/input`, `chemical/input`, `heat/input`, `output/output`, `parallelism/machine`, `factory_threads/machine`, and `recipe_threads/recipe`. Probability modification applies only to targets that support probability (`chemical` and `output`). There is also a boolean overload, `api.modifier('parallelized', 'recipe', true)`, without operation / chance parameters.
+Five parameters: `target` (the target), `scope` (the scope), a finite number `value`, `operation` (`add` / `multiply` / `subtract` / `divide` / `add_ratio`), and `chance` (whether to modify probability). Valid numeric target / scope combinations are `duration/input`, `energy/input`, `chemical/input`, `heat/input`, `output/output`, `parallelism/machine`, and `factory_threads/machine`. The legacy `recipe_threads/recipe` combination is still accepted, but no longer changes the recipe's lane quota. Probability modification applies only to targets that support probability (`chemical` and `output`). There is also a boolean overload, `api.modifier('parallelized', 'recipe', true)`, without operation / chance parameters.
 
 Emerald speedup = recipe duration × 0.5. The lapis rule targets `output`, not just a particular item ID: in this example, the iron ingot count is multiplied by 2. Fixed changes and changes relative to the base value are summed first; multiplication and division are applied last.
 

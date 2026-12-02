@@ -208,7 +208,7 @@ The example's `X` can match iron / gold / diamond blocks.
 
 ## Recipes
 
-[A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/example/server_scripts/recipe/A_Level_Machine.js) in the `server_scripts/recipe/` directory:
+[A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/84c9a16f6f928a9e3617d90a1a868e0740a6d5e4/example/server_scripts/recipe/A_Level_Machine.js) in the `server_scripts/recipe/` directory:
 
 ```js
 ServerEvents.recipes( event => {
@@ -250,7 +250,7 @@ ServerEvents.recipes( event => {
         recipe_pool: 'mmcr_kubejs:kubejs_thermal_smelting_furnace',
         tick_time: 300,
         parallelized: true,
-        max_threads: 4,
+        max_threads: 4, // Legacy example: event.custom treats this as 1. You can omit it.
         requirements: [
             { type: 'mmcr:level', io: 'input', level_type: 'mmcr_kubejs:thermal_smelting_coil', level: 'mmcr_kubejs:thermal_smelting_coil_diamond' },
             { type: 'minecraft:item', io: 'input', item: 'minecraft:coal', count: 1 },
@@ -268,7 +268,7 @@ All three recipes include an `mmcr:level` entry in `requirements`, each using a 
 | --- | --- | --- | --- | --- |
 | Iron coil | `thermal_smelting_coil_iron` | 10000 coal + 8 raw iron | 9 iron ingots | 10 FE/tick |
 | Gold coil | `thermal_smelting_coil_gold` | 1 coal + 8 raw gold | 9 gold ingots | 12 FE/tick |
-| Diamond coil | `thermal_smelting_coil_diamond` | 1 coal + 8 raw copper | 9 copper ingots | 10 FE/tick, `max_threads: 4` |
+| Diamond coil | `thermal_smelting_coil_diamond` | 1 coal + 8 raw copper | 9 copper ingots | 10 FE/tick, base quota of one factory lane |
 
 ### The `mmcr:level` Entry in `requirements`
 
@@ -296,13 +296,7 @@ The programmatic equivalents are [`MachineRecipeBuilderJS.requiresLevel(typeId, 
 
 ### The `max_threads` Field
 
-```js
-max_threads: 4
-```
-
-A top-level data-driven recipe field that limits how many factory threads the recipe may occupy.
-
-The diamond coil recipe's `max_threads: 4` sets its thread cap; it does not guarantee that 4 instances actually run simultaneously. The actual count is also constrained by machine and factory scheduler capacity. The other two recipes omit this field, which defaults to 1; 0 means no recipe-side thread cap.
+The upstream example specifies `max_threads: 4` for the diamond coil recipe, but the script creates that recipe with `event.custom(...)`. Since `84c9a16f6`, you can remove that line: each of the three recipes has a quota of one factory lane. Moving the diamond coil recipe to datapack JSON does not let it occupy four lanes: neither `max_threads: 4` nor a `recipe_threads` modifier raises its quota.
 
 See [API/KubeJS#machinerecipeschema](../API/KubeJS#machinerecipeschema) for details.
 

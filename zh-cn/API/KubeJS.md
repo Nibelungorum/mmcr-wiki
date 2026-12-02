@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。此外还有客户端配方说明事件。
 
@@ -1420,7 +1420,7 @@ const output = api.fluidOutputRequirement("minecraft:lava", 250, 0.5)
 
 ##### `modifier(String target, String scope, double value, String operation, boolean chance) → MachineModifier.Numeric`
 
-- **参数表**：`target`（`String`）— `duration`、`energy`、`chemical`、`heat`、`output`、`parallelism`、`factory_threads` 或 `recipe_threads`；`scope`（`String`）— 该目标对应的 `input`、`output`、`machine` 或 `recipe` 作用域；`value`（`double`）— 修饰数值；`operation`（`String`）— `add`、`multiply`、`subtract`、`divide` 或 `add_ratio`；`chance`（`boolean`）— 是否作用于输出 / 化学品概率。
+- **参数表**：`target`（`String`）— `duration`、`energy`、`chemical`、`heat`、`output`、`parallelism`、`factory_threads` 或仅为兼容保留的 `recipe_threads`；`scope`（`String`）— 该目标对应的 `input`、`output`、`machine` 或 `recipe` 作用域；`value`（`double`）— 修饰数值；`operation`（`String`）— `add`、`multiply`、`subtract`、`divide` 或 `add_ratio`；`chance`（`boolean`）— 是否作用于输出 / 化学品概率。
 - **返回**：数值型机器修饰项。
 - **抛出**：`IllegalArgumentException`：目标与作用域不匹配、操作未知、数值非有限，或目标不支持 `chance`。
 - **默认值**：无；`target` 和 `scope` 必须提供。
@@ -1434,7 +1434,7 @@ const modifier = api.modifier("duration", "input", 0.5, "multiply", false)
 
 多个倍率连乘即使溢出，零倍率仍能把乘积归零，不受它放在最前还是最后影响；加减后的值本身为 0 时也不会因乘上溢出的倍率变成 `NaN`。配方耗时随后仍受最小 1 tick 限制。见[耗时边界测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/e79ff5897708b9f7318b386078a1f3b243a3eb6a/src/test/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolverTest.java)。
 
-数值目标与作用域对应关系：`duration` / `energy` / `chemical` / `heat` 使用 `input`；`output` 使用 `output`；`parallelism` / `factory_threads` 使用 `machine`；`recipe_threads` 使用 `recipe`。`chemical` 支持 `chance`，`heat` 不支持。`parallelized` 是布尔目标，使用下方的布尔重载。
+数值目标与作用域对应关系：`duration` / `energy` / `chemical` / `heat` 使用 `input`；`output` 使用 `output`；`parallelism` / `factory_threads` 使用 `machine`；旧目标 `recipe_threads` 仍使用 `recipe`，但合法声明不再改变配方线程配额。例如 `api.modifier("recipe_threads", "recipe", 3, "add", false)` 不会让配额从 1 变成 4。`factory_threads` 仍可调整工厂总线程数，`parallelism` 仍可调整单次执行的并行份数。`chemical` 支持 `chance`，`heat` 不支持。`parallelized` 是布尔目标，使用下方的布尔重载。
 
 ##### `modifier(String target, String scope, boolean value) → MachineModifier.Parallelized`
 
@@ -3296,7 +3296,7 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 
 #### 创建、字段与默认值
 
-公开构造器为 `MachineRecipeBuilderJS(String id)` 和 `MachineRecipeBuilderJS(Identifier id)`。ID 必须可解析；配方池必须随后调用 `recipePool`。公开字段为 `recipePoolId`、`tickTime=40`、`inputs`、`outputs`、`energyPerTick=0`、`cancelIfPerTickFails=false`、`requiredHostIds`。内部初值：`priority=0`、`maxThreads=1`、`parallelized=false`、`deriveRequirements=true`、`allowPartialOutputs=false`，流体输出、显式需求、自定义输出、条件列表为空。
+公开构造器为 `MachineRecipeBuilderJS(String id)` 和 `MachineRecipeBuilderJS(Identifier id)`。ID 必须可解析；配方池必须随后调用 `recipePool`。公开字段为 `recipePoolId`、`tickTime=40`、`inputs`、`outputs`、`energyPerTick=0`、`cancelIfPerTickFails=false`、`requiredHostIds`。内部初值：`priority=0`、`parallelized=false`、`deriveRequirements=true`、`allowPartialOutputs=false`，流体输出、显式需求、自定义输出、条件列表为空。
 
 下面配置方法均返回当前构建器；只有 `createObject` 与 `build` 是终结方法。不要直接向 `outputs` 字段添加栈：输出概率是另一条内部列表，应使用方法保持数量对应。
 
@@ -3312,7 +3312,7 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 | `recipePool(String id)` | 设置单一配方池；当 `MachineRegistry.containsRecipePool` 为假时立即抛 `IllegalArgumentException`。 |
 | `tickTime(int ticks)` | 设置耗时；`createObject()` 要求至少 1 tick。 |
 | `priority(int priority)` | 设置配方搜索优先级，默认 `0`；**数值越小越先尝试**，例如 `0` 先于 `1`。 |
-| `maxThreads(int threads)` | 默认 1；构建时拒绝负数，源码允许 0。 |
+| `maxThreads(int threads)` | 兼容旧脚本：忽略参数并返回当前构建器。`createObject()` 生成的配方基础线程配额固定为 1，即使传 0、负数或 4 也一样。 |
 | `parallelized()` / `parallelized(boolean enabled)` | 无参设置 `true`，默认 `false`。 |
 | `cancelIfPerTickFails(boolean cancel)` | 设置每 tick 需求失败时的取消标志，默认 `false`。 |
 | `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | 无参设置 `true`，默认 `false`。 |
@@ -3405,7 +3405,7 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 
 #### 终结与使用示例
 
-- `createObject() → cn.howxu.mmcr.api.recipe.MachineRecipe`：不注册。缺少 `recipePool` 抛 `IllegalStateException`；耗时小于 1、额外能量/线程数为负等抛 `IllegalArgumentException`。从传统 IO 派生需求后追加显式需求，建立 canonical outputs、条件和宿主集合，最后加入自定义输出。
+- `createObject() → cn.howxu.mmcr.api.recipe.MachineRecipe`：不注册。缺少 `recipePool` 抛 `IllegalStateException`；耗时小于 1、额外能量为负等抛 `IllegalArgumentException`。从传统 IO 派生需求后追加显式需求，建立 canonical outputs、条件和宿主集合，最后加入自定义输出。
 - `build() → void`：调用 `createObject()`；有 `KubeJSContentReloadTransaction.active()` 时登记到本轮事务，否则调用 `RecipeRegistry.registerStatic`。静态路径不是“下一轮自动热更新”，还受静态注册生命周期约束。
 
 ```javascript
@@ -3440,7 +3440,7 @@ MMCREvents.server(event => {
 | `OUTPUTS` | `RecipeKey<List<JsonElement>>` | `outputs` 字段，列表项是 JSON 元素；与 `requirements` 共享同类型。 |
 | `MODIFIERS` | `RecipeKey<List<JsonElement>>` | `modifiers` 字段，默认空列表，与 `OUTPUTS` 一样调用 `exclude()`，只从自动生成的构造器参数中排除，不删除 JSON 字段。 |
 | `REQUIREMENTS` | `RecipeKey<List<JsonElement>>` | `requirements` 字段，包含在结果中。 |
-| `MAX_THREADS` | `RecipeKey<Integer>` | `max_threads` 字段，默认 `1`。 |
+| `MAX_THREADS` | `RecipeKey<Integer>` | 兼容字段。脚本新建配方的配额固定为 `1`；MMCR 加载数据包配方时也忽略 `max_threads`。 |
 | `PARALLELIZED` | `RecipeKey<Boolean>` | `parallelized` 字段，默认 `false`。 |
 | `CANCEL_IF_PER_TICK_FAILS` | `RecipeKey<Boolean>` | `cancelIfPerTickFails` 字段，默认 `false`。 |
 | `ALLOW_PARTIAL_OUTPUTS` | `RecipeKey<Boolean>` | `allow_partial_outputs` 字段，默认 `false`。 |
@@ -3487,6 +3487,12 @@ MMCREvents.server(event => {
 schema 的必需键是 `recipe_pool`、`tick_time`、`requirements`；`outputs` 和 `modifiers` 默认空列表。`tick_time` 的 schema 组件允许非负整数，但合法机器配方仍受 MMCR 的执行/解码校验约束，示例使用正耗时。附加函数修改 `cx.recipe().json` 后调用 `save()`；它们操作的是 `KubeRecipe`，不是编程式 builder。
 
 此外 KubeJS 为未调用 `noFunctions()` 的键自动生成设置函数，可用的包括：`tickTime(int)`、`requirements(List<JsonElement>)`、`outputs(List<JsonElement>)`、`modifiers(List<JsonElement>)`、`maxThreads(int)`、`parallelized(boolean)`、`cancelIfPerTickFails(boolean)`。`recipe_pool` 调用了 `noFunctions()`，所以没有由此键生成的 `recipePool` 设置函数。这里的列表参数仍是 JSON，而不是 Java IO 对象。
+
+从 `84c9a16f6` 起，脚本新建的配方不用再写 `maxThreads`：schema 链上的 `.maxThreads(4)` 会把值限制为 1，`event.custom({ ..., max_threads: 4 })` 也只会声明 1 条工厂线程。
+
+从 `cff82b0d5` 起，直接放在数据包中的 `mmcr:machine_recipe` 仍会加载，但不再读取 `max_threads`。省略此字段，或在旧 JSON 中写 `4`、`0`、`-1`，得到的配额都是 1；`0` 不再表示不限。无需为了这个旧字段删除整条配方。
+
+源码：[脚本配方的读写](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeFactory.java)、[数据包读取测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/test/java/cn/howxu/mmcr/api/recipe/MachineRecipeJsonTest.java)。
 
 `allowPartialOutputs` 是同名覆盖的特例：KubeJS 26.1.2-8.0.6 的函数 map 先加入自动键 setter，再加入 MMCR 显式注册的无参 `allowPartialOutputs()`，后者覆盖前者。因此 schema 上**没有可用的布尔重载**；`.allowPartialOutputs(false)` 会忽略传入参数，仍写入 `allow_partial_outputs=true`。需要禁用时，在配方 JSON 中设置 `allow_partial_outputs: false`（默认也是 false），并且不再调用此函数。只有编程式 `MachineRecipeBuilderJS` 支持 `allowPartialOutputs(boolean)`，不能将其签名套用到 schema。
 

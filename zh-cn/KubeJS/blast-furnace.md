@@ -211,7 +211,7 @@ KubeJS 的 `MachineRecipeSchema` 提供键与链式函数，最终由 `MachineRe
 
 `event.custom(...).id(...)` 给配方设置 ID，返回的是 KubeJS 配方对象，不是事件对象。未指定 ID 的第二条配方由 KubeJS 自动分配 ID。
 
-其他顶层字段包括 `outputs` / `modifiers`（默认空数组）、`priority`（默认 0）、`max_threads`（默认 1，允许 0）、`cancelIfPerTickFails`（默认 false）、`allow_partial_outputs`（默认 false）与 `required_host_ids`（默认空集合）。`tick_time` 必须是至少 1 的整数。旧顶层字段 `machine`、`inputs`、`fluid_outputs`、`energy_per_tick`、`machine_outputs`、`level_requirements` 会被解析器拒绝。物品数量和流体量最终受栈数量的 `int` 上限约束，`fe_per_tick` 则是 `long`。
+其他顶层字段包括 `outputs` / `modifiers`（默认空数组）、`priority`（默认 0）、`max_threads`（旧字段，可省略；脚本和数据包配方的配额都是 1）、`cancelIfPerTickFails`（默认 false）、`allow_partial_outputs`（默认 false）与 `required_host_ids`（默认空集合）。`tick_time` 必须是至少 1 的整数。旧顶层字段 `machine`、`inputs`、`fluid_outputs`、`energy_per_tick`、`machine_outputs`、`level_requirements` 会被解析器拒绝。物品数量和流体量最终受栈数量的 `int` 上限约束，`fe_per_tick` 则是 `long`。
 
 ## API 调用与源码
 

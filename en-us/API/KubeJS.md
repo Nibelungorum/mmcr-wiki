@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. There are also client-side recipe information events.
 
@@ -1420,7 +1420,7 @@ const output = api.fluidOutputRequirement("minecraft:lava", 250, 0.5)
 
 ##### `modifier(String target, String scope, double value, String operation, boolean chance) → MachineModifier.Numeric`
 
-- **Parameters**: `target` (`String`) — `duration`, `energy`, `chemical`, `heat`, `output`, `parallelism`, `factory_threads`, or `recipe_threads`; `scope` (`String`) — the target's corresponding `input`, `output`, `machine`, or `recipe` scope; `value` (`double`) — modifier value; `operation` (`String`) — `add`, `multiply`, `subtract`, `divide`, or `add_ratio`; `chance` (`boolean`) — whether to affect output/chemical probabilities.
+- **Parameters**: `target` (`String`) — `duration`, `energy`, `chemical`, `heat`, `output`, `parallelism`, `factory_threads`, or the compatibility-only target `recipe_threads`; `scope` (`String`) — the target's corresponding `input`, `output`, `machine`, or `recipe` scope; `value` (`double`) — modifier value; `operation` (`String`) — `add`, `multiply`, `subtract`, `divide`, or `add_ratio`; `chance` (`boolean`) — whether to affect output/chemical probabilities.
 - **Returns**: A numeric machine modifier.
 - **Throws**: `IllegalArgumentException` if the target and scope do not match, the operation is unknown, the value is not finite, or the target does not support `chance`.
 - **Defaults**: None; `target` and `scope` are required.
@@ -1434,7 +1434,7 @@ The operand of `add_ratio` is a fraction of the original base value. For the sam
 
 Even if a product of multipliers overflows, a zero multiplier makes the result zero whether it comes first or last. If the value after additions and subtractions is already zero, multiplying it by an overflowed factor also gives zero rather than `NaN`. Recipe duration is still subject to its 1-tick minimum. See the [duration bounds test](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/e79ff5897708b9f7318b386078a1f3b243a3eb6a/src/test/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolverTest.java).
 
-Numeric targets map to scopes as follows: `duration` / `energy` / `chemical` / `heat` use `input`; `output` uses `output`; `parallelism` / `factory_threads` use `machine`; `recipe_threads` uses `recipe`. `chemical` supports `chance`, but `heat` does not. `parallelized` is a boolean target; use the boolean overload below.
+Numeric targets map to scopes as follows: `duration` / `energy` / `chemical` / `heat` use `input`; `output` uses `output`; `parallelism` / `factory_threads` use `machine`; the legacy `recipe_threads` target still uses `recipe`, but a valid declaration no longer changes the recipe's lane quota. For example, `api.modifier("recipe_threads", "recipe", 3, "add", false)` leaves a quota of 1 at 1, not 4. `factory_threads` still adjusts the total number of factory lanes, and `parallelism` still adjusts how many batches a single execution can process. `chemical` supports `chance`, but `heat` does not. `parallelized` is a boolean target; use the boolean overload below.
 
 ##### `modifier(String target, String scope, boolean value) → MachineModifier.Parallelized`
 
@@ -3296,7 +3296,7 @@ Source: [MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMac
 
 #### Construction, Fields, and Defaults
 
-The public constructors are `MachineRecipeBuilderJS(String id)` and `MachineRecipeBuilderJS(Identifier id)`. The ID must be parseable; you must then call `recipePool` to set the recipe pool. Public fields are `recipePoolId`, `tickTime=40`, `inputs`, `outputs`, `energyPerTick=0`, `cancelIfPerTickFails=false`, and `requiredHostIds`. Internal defaults are `priority=0`, `maxThreads=1`, `parallelized=false`, `deriveRequirements=true`, and `allowPartialOutputs=false`; the fluid output, explicit requirement, custom output, and condition lists start empty.
+The public constructors are `MachineRecipeBuilderJS(String id)` and `MachineRecipeBuilderJS(Identifier id)`. The ID must be parseable; you must then call `recipePool` to set the recipe pool. Public fields are `recipePoolId`, `tickTime=40`, `inputs`, `outputs`, `energyPerTick=0`, `cancelIfPerTickFails=false`, and `requiredHostIds`. Internal defaults are `priority=0`, `parallelized=false`, `deriveRequirements=true`, and `allowPartialOutputs=false`; the fluid output, explicit requirement, custom output, and condition lists start empty.
 
 All configuration methods below return the current builder; only `createObject` and `build` are terminal methods. Do not add stacks directly to the `outputs` field: output chances are stored in a separate internal list, so use the methods to keep the lists aligned.
 
@@ -3312,7 +3312,7 @@ The single resource ID parameters of `id`, `recipePool`, `custom`, item/tag inpu
 | `recipePool(String id)` | Sets a single recipe pool; immediately throws `IllegalArgumentException` if `MachineRegistry.containsRecipePool` is false. |
 | `tickTime(int ticks)` | Sets the duration; `createObject()` requires at least 1 tick. |
 | `priority(int priority)` | Sets recipe search priority, default `0`; **smaller values are tried first**, so `0` precedes `1`. |
-| `maxThreads(int threads)` | Defaults to 1; negative values are rejected during construction, but the source allows 0. |
+| `maxThreads(int threads)` | Retained for compatibility: ignores the argument and returns the builder. The recipe produced by `createObject()` has a base quota of one factory lane, even if you pass 0, a negative value, or 4. |
 | `parallelized()` / `parallelized(boolean enabled)` | The no-argument form sets `true`; defaults to `false`. |
 | `cancelIfPerTickFails(boolean cancel)` | Sets whether to cancel when a per-tick requirement fails; defaults to `false`. |
 | `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | The no-argument form sets `true`; defaults to `false`. |
@@ -3405,7 +3405,7 @@ These entry points belong to the recipe builder, not to same-named factories on 
 
 #### Finalization and Usage Example
 
-- `createObject() → cn.howxu.mmcr.api.recipe.MachineRecipe`: Does not register the recipe. Throws `IllegalStateException` if `recipePool` is missing; throws `IllegalArgumentException` for a duration below 1, negative additional energy/thread counts, and similar invalid values. It derives requirements from legacy IO, appends explicit requirements, builds canonical outputs, conditions, and the host set, and finally adds custom outputs.
+- `createObject() → cn.howxu.mmcr.api.recipe.MachineRecipe`: Does not register the recipe. Throws `IllegalStateException` if `recipePool` is missing; throws `IllegalArgumentException` for a duration below 1, negative additional energy, and similar invalid values. It derives requirements from legacy IO, appends explicit requirements, builds canonical outputs, conditions, and the host set, and finally adds custom outputs.
 - `build() → void`: Calls `createObject()`; registers the recipe in the current transaction when `KubeJSContentReloadTransaction.active()` is available, or calls `RecipeRegistry.registerStatic` otherwise. The static path does not mean "automatically hot-reload next time" and is also subject to the static registration lifecycle.
 
 ```javascript
@@ -3440,7 +3440,7 @@ For data-driven outputs with stack components, it is usually clearer to provide 
 | `OUTPUTS` | `RecipeKey<List<JsonElement>>` | The `outputs` field, whose entries are JSON elements; shares its type with `requirements`. |
 | `MODIFIERS` | `RecipeKey<List<JsonElement>>` | The `modifiers` field, defaulting to an empty list. Like `OUTPUTS`, it calls `exclude()`, which only excludes it from automatically generated constructor parameters and does not remove the JSON field. |
 | `REQUIREMENTS` | `RecipeKey<List<JsonElement>>` | The `requirements` field, included in the result. |
-| `MAX_THREADS` | `RecipeKey<Integer>` | The `max_threads` field, defaulting to `1`. |
+| `MAX_THREADS` | `RecipeKey<Integer>` | Legacy field. New script-authored recipes have a fixed quota of `1`; MMCR also ignores `max_threads` when loading datapack recipes. |
 | `PARALLELIZED` | `RecipeKey<Boolean>` | The `parallelized` field, defaulting to `false`. |
 | `CANCEL_IF_PER_TICK_FAILS` | `RecipeKey<Boolean>` | The `cancelIfPerTickFails` field, defaulting to `false`. |
 | `ALLOW_PARTIAL_OUTPUTS` | `RecipeKey<Boolean>` | The `allow_partial_outputs` field, defaulting to `false`. |
@@ -3487,6 +3487,12 @@ The top-level `priority` field in data-driven recipe JSON defaults to `0` and li
 The schema's required keys are `recipe_pool`, `tick_time`, and `requirements`; `outputs` and `modifiers` default to empty lists. The schema component for `tick_time` permits nonnegative integers, but valid machine recipes are still subject to MMCR's execution/decoding validation, so the examples use positive durations. Additional functions modify `cx.recipe().json` and then call `save()`; they operate on a `KubeRecipe`, not the programmatic builder.
 
 KubeJS also automatically generates setters for keys that do not call `noFunctions()`. Available setters include `tickTime(int)`, `requirements(List<JsonElement>)`, `outputs(List<JsonElement>)`, `modifiers(List<JsonElement>)`, `maxThreads(int)`, `parallelized(boolean)`, and `cancelIfPerTickFails(boolean)`. Since `recipe_pool` calls `noFunctions()`, that key does not generate a `recipePool` setter. These list parameters are still JSON, not Java IO objects.
+
+Since `84c9a16f6`, you can omit `maxThreads` when creating a recipe in a script. The schema setter `.maxThreads(4)` clamps the value to 1, and `event.custom({ ..., max_threads: 4 })` likewise declares only one factory lane for the recipe.
+
+Since `cff82b0d5`, MMCR still loads `mmcr:machine_recipe` recipes from datapacks but ignores `max_threads`. Omitting the field or setting it to `4`, `0`, or `-1` in an existing JSON file gives the same quota: one factory lane. Zero no longer means unlimited. You do not need to remove a recipe because it contains this field.
+
+Source: [Reading and writing script recipes](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeFactory.java), [Datapack loading tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/test/java/cn/howxu/mmcr/api/recipe/MachineRecipeJsonTest.java).
 
 `allowPartialOutputs` is a special case of a same-name override: in KubeJS 26.1.2-8.0.6, the function map first adds the automatic key setter, then MMCR's explicitly registered no-argument `allowPartialOutputs()`, which overwrites the former. As a result, the schema has **no usable boolean overload**; `.allowPartialOutputs(false)` ignores the argument and still writes `allow_partial_outputs=true`. To disable it, set `allow_partial_outputs: false` in the recipe JSON (also the default) and do not call this function. Only the programmatic `MachineRecipeBuilderJS` supports `allowPartialOutputs(boolean)`; that signature does not apply to the schema.
 

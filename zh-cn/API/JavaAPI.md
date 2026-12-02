@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties)。
 
 ## 包路径与边界
 
@@ -140,7 +140,7 @@ Java 与 KubeJS 的启动定义收集完毕后才核对引用：机器许可、�
 | `registerModifier(id, bundle, true)` | 按匹配位置数，默认 `BlockStackingMode.ADD` | 按有效物品数量计算 | 两边都生效 |
 | `registerModifier(id, bundle, true, mode)` | 按匹配位置数，以指定模式合并 | 与上一行相同，不受 `mode` 影响 | 两边都生效 |
 
-开启叠加时，同一位置即使匹配同一 ID 的多条替换规则也只算一个方块；升级总线则按修饰符 ID 汇总已绑定物品的栈内件数。关闭叠加时，若两个来源给同一属性的效果不同，分别用该属性的实际基础值计算：耗时、能量输入、化学品输入和热量输入取较小结果，输出、并行上限和线程数取较大结果。数量与概率分别比较；某项只有一边提供就保留那一边；布尔 `parallelized(false)` 优先于 `true`。
+开启叠加时，同一位置即使匹配同一 ID 的多条替换规则也只算一个方块；升级总线则按修饰符 ID 汇总已绑定物品的栈内件数。关闭叠加时，若两个来源给同一属性的效果不同，分别用该属性的实际基础值计算：耗时、能量输入、化学品输入和热量输入取较小结果，输出、并行上限和工厂总线程数取较大结果。数量与概率分别比较；某项只有一边提供就保留那一边；布尔 `parallelized(false)` 优先于 `true`。
 
 以两个方块各减少 10% 耗时为例：
 
@@ -946,7 +946,11 @@ RecipeDraft outputHeat(double heat);
 RecipeSpec build();
 ```
 
-默认时长 1 tick、优先级 0、最大线程 1，三个布尔开关默认 `false`。时长/最大线程必须正数，优先级不得负。**配方池无默认值**，未设池时 `build()` 抛 `IllegalStateException`。输入输出与 requirement 为追加声明，不会因再次调用覆盖整个列表。
+默认时长 1 tick、优先级 0，三个布尔开关默认 `false`。时长必须为正数，优先级不得为负。**配方池无默认值**，未设池时 `build()` 抛 `IllegalStateException`。输入输出与 requirement 为追加声明，不会因再次调用覆盖整个列表。
+
+从 `84c9a16f6` 起，[`RecipeDraft.maxThreads(int)`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/84c9a16f6f928a9e3617d90a1a868e0740a6d5e4/src/main/java/cn/howxu/mmcr/publicapi/recipe/RecipeDraft.java) 只为兼容旧代码保留：[构建器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/84c9a16f6f928a9e3617d90a1a868e0740a6d5e4/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipeBuilder.java)忽略参数并返回自身。省略调用、传 `4` 或传 `0`，构建后的 `RecipeSpec.maxThreads()` 都是 `1`。
+
+从 `cff82b0d5` 起，数据包配方也忽略 `max_threads`，同一配方 ID 的工厂线程配额为 1。底层集成直接构造的 `MachineRecipe` 仍可有自己的配额，存储和网络同步会保留它。见[数据包与存储使用的两种 codec](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipe.java)。
 
 `priority(int)` 控制配方搜索顺序，**数值越小，越先尝试**：`0` 先于 `1`，`1` 先于 `2`。同优先级时先尝试输入需求条目数较多的配方，再按配方 ID 升序排列；这里比较的是输入需求条目数，不计等级和阶段需求，也不是物品数量。优先级只决定候选顺序，配方仍须满足等级、输入、输出空间等执行条件，不保证优先级最高的候选一定能运行。
 
@@ -1363,7 +1367,9 @@ NumericModifierSpec toModifier(float value);
 | `chemical` | INPUT | 是 |
 | `output` | OUTPUT | 是 |
 | `parallelism`、`factory_threads` | MACHINE | 否 |
-| `recipe_threads` | RECIPE | 否 |
+| `recipe_threads`（仅兼容旧声明，不生效） | RECIPE | 否 |
+
+旧的 `recipe_threads` 数值规则和智能接口映射仍接受合法声明，但无论选哪种运算，计算结果都等于原值，不能增加或减少同一配方可占用的线程数。例如，配额为 1 时加 3，结果仍是 1。`factory_threads` 调整的是整台工厂的线程数，不受此改动影响。见[修饰计算](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java)与[配方线程配额解析](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolver.java)。
 
 `parallelized` 是布尔修饰，使用专门工厂。智能修饰符在创建时就校验 target/scope 与概率标志，不执行映射函数；`toModifier` 仍受同一套数值目标约束。
 

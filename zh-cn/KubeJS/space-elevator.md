@@ -380,7 +380,7 @@ KubeJS 端有 [`MachineBuilderJS.expandableStructure()`](../API/KubeJS#machinebu
 
 重组机定义了 5 个有序池，本例配方实际用了 `kubejs_space_reassembler` 和 `kubejs_space_miner`；`space_1/2/3` 暂无示例配方。多池会扩大实际配方检索范围，不只是 JEI 分类。每份 JSON 仍只有一个 `recipe_pool`。
 
-第四条配方的 `MMCR.getValues().INT_MAX * 2` 等于 `4294967294`，能量 codec 使用 `long`，不是按 `int` 截断。它仍需实际端口传输与供电能力。机器没有开启 `allowParallelism()`，所以前三条 JSON 虽写了 `parallelized: true`，也不会单独开启机器并行。重组机的 `allowMultithreading()` 与结构中的 `factory_controller` 配合允许工厂调度，定义侧线程上限默认 1，可通过 `factoryThreads(int)` 配置；JSON `max_threads` 未写时也默认 1。
+第四条配方的 `MMCR.getValues().INT_MAX * 2` 等于 `4294967294`，能量 codec 使用 `long`，不是按 `int` 截断。它仍需实际端口传输与供电能力。机器没有开启 `allowParallelism()`，所以前三条 JSON 虽写了 `parallelized: true`，也不会单独开启机器并行。重组机的 `allowMultithreading()` 与结构中的 `factory_controller` 配合允许工厂调度，定义侧线程上限默认 1，可通过 `factoryThreads(int)` 配置；这与单条配方的线程配额不同：脚本或数据包中的 `max_threads` 不能把该配额从 1 调高。
 
 ## 实现依据
 

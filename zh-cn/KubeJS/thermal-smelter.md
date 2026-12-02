@@ -208,7 +208,7 @@ MMCREvents.server(event => {
 
 ## 配方
 
-`server_scripts/recipe/` 目录下的 [A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/example/server_scripts/recipe/A_Level_Machine.js)：
+`server_scripts/recipe/` 目录下的 [A_Level_Machine.js](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/84c9a16f6f928a9e3617d90a1a868e0740a6d5e4/example/server_scripts/recipe/A_Level_Machine.js)：
 
 ```js
 ServerEvents.recipes( event => {
@@ -250,7 +250,7 @@ ServerEvents.recipes( event => {
         recipe_pool: 'mmcr_kubejs:kubejs_thermal_smelting_furnace',
         tick_time: 300,
         parallelized: true,
-        max_threads: 4,
+        max_threads: 4, // 旧示例写法：event.custom 新建配方时按 1 处理，可省略
         requirements: [
             { type: 'mmcr:level', io: 'input', level_type: 'mmcr_kubejs:thermal_smelting_coil', level: 'mmcr_kubejs:thermal_smelting_coil_diamond' },
             { type: 'minecraft:item', io: 'input', item: 'minecraft:coal', count: 1 },
@@ -268,7 +268,7 @@ ServerEvents.recipes( event => {
 | --- | --- | --- | --- | --- |
 | 铁线圈 | `thermal_smelting_coil_iron` | 10000 煤 + 8 粗铁 | 9 铁锭 | 10 FE/tick |
 | 金线圈 | `thermal_smelting_coil_gold` | 1 煤 + 8 粗金 | 9 金锭 | 12 FE/tick |
-| 钻石线圈 | `thermal_smelting_coil_diamond` | 1 煤 + 8 粗铜 | 9 铜锭 | 10 FE/tick，`max_threads: 4` |
+| 钻石线圈 | `thermal_smelting_coil_diamond` | 1 煤 + 8 粗铜 | 9 铜锭 | 10 FE/tick，基础线程配额 1 |
 
 ### `requirements` 中的 `mmcr:level` 项
 
@@ -296,13 +296,7 @@ requirements: [
 
 ### `max_threads` 字段
 
-```js
-max_threads: 4
-```
-
-数据驱动配方顶层字段，限制该配方最多占用几个工厂线程。
-
-钻石线圈配方 `max_threads: 4` 给出该配方的线程上限，不保证实际同时运行 4 个实例；实际数量还受机器与工厂调度器容量约束。其他两条未写此字段，默认 1；0 表示不设配方侧线程上限。
+上游示例在钻石线圈配方中写了 `max_threads: 4`，但它是通过 `event.custom(...)` 新建的脚本配方。从 `84c9a16f6` 起，这行可以删掉：三条配方各自的工厂线程配额都是 1。即使改用数据包 JSON，写 `max_threads: 4` 或添加 `recipe_threads` 修饰符，也不会让钻石线圈配方占用 4 条线程。
 
 详见 [API/KubeJS#machinerecipeschema](../API/KubeJS#machinerecipeschema)。
 

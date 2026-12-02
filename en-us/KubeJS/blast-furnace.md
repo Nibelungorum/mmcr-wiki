@@ -211,7 +211,7 @@ Field meanings:
 
 `event.custom(...).id(...)` sets the recipe ID and returns a KubeJS recipe object, not the event object. KubeJS automatically assigns an ID to the second recipe, which does not specify one.
 
-Other top-level fields include `outputs` / `modifiers` (empty arrays by default), `priority` (default 0), `max_threads` (default 1; 0 is allowed), `cancelIfPerTickFails` (default false), `allow_partial_outputs` (default false), and `required_host_ids` (an empty set by default). `tick_time` must be an integer of at least 1. The parser rejects the legacy top-level fields `machine`, `inputs`, `fluid_outputs`, `energy_per_tick`, `machine_outputs`, and `level_requirements`. Item counts and fluid amounts are ultimately constrained by the `int` limit on stack quantities, while `fe_per_tick` is a `long`.
+Other top-level fields include `outputs` / `modifiers` (empty arrays by default), `priority` (default 0), `max_threads` (a legacy field you can omit; both script and datapack recipes have a quota of one factory lane), `cancelIfPerTickFails` (default false), `allow_partial_outputs` (default false), and `required_host_ids` (an empty set by default). `tick_time` must be an integer of at least 1. The parser rejects the legacy top-level fields `machine`, `inputs`, `fluid_outputs`, `energy_per_tick`, `machine_outputs`, and `level_requirements`. Item counts and fluid amounts are ultimately constrained by the `int` limit on stack quantities, while `fe_per_tick` is a `long`.
 
 ## API Calls and Source Code
 

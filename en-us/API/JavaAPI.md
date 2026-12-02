@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`c7153d38`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/c7153d38e60e64b9a6af2703f06b998755de42b8/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -140,7 +140,7 @@ The last two parameters of `registerModifier` determine **how many times a modif
 | `registerModifier(id, bundle, true)` | Count matching positions; defaults to `BlockStackingMode.ADD` | Count eligible items | Both sources apply |
 | `registerModifier(id, bundle, true, mode)` | Combine matching positions using the specified mode | Same as above; unaffected by `mode` | Both sources apply |
 
-With stacking enabled, a block counts once even if its position matches several replacement rules for the same ID. The Upgrade Bus sums the stack counts of bound items by modifier ID. With stacking disabled, if the two sources affect a property differently, each is evaluated against that property's actual base value. The lower result wins for duration and for energy, chemical, and heat inputs; the higher result wins for output, parallelism limits, and thread counts. Quantity and chance are compared separately. A property supplied by only one source is kept. For the boolean flag, `parallelized(false)` takes precedence over `true`.
+With stacking enabled, a block counts once even if its position matches several replacement rules for the same ID. The Upgrade Bus sums the stack counts of bound items by modifier ID. With stacking disabled, if the two sources affect a property differently, each is evaluated against that property's actual base value. The lower result wins for duration and for energy, chemical, and heat inputs; the higher result wins for output, parallelism limits, and the factory's total thread count. Quantity and chance are compared separately. A property supplied by only one source is kept. For the boolean flag, `parallelized(false)` takes precedence over `true`.
 
 Consider two blocks that each reduce duration by 10%, and compare them with a fixed reduction of 10 ticks:
 
@@ -946,7 +946,11 @@ RecipeDraft outputHeat(double heat);
 RecipeSpec build();
 ```
 
-The default duration is 1 tick, priority is 0, maximum thread count is 1, and the three boolean switches default to `false`. Duration and maximum thread count must be positive, and priority must not be negative. **The recipe pool has no default value**; when no pool is set, `build()` throws `IllegalStateException`. Input, output, and requirement declarations are appended; repeated calls do not overwrite the entire list.
+The default duration is 1 tick, the default priority is 0, and the three boolean switches default to `false`. Duration must be positive and priority must not be negative. **The recipe pool has no default value**; when no pool is set, `build()` throws `IllegalStateException`. Input, output, and requirement declarations are appended; repeated calls do not overwrite the entire list.
+
+Since `84c9a16f6`, [`RecipeDraft.maxThreads(int)`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/84c9a16f6f928a9e3617d90a1a868e0740a6d5e4/src/main/java/cn/howxu/mmcr/publicapi/recipe/RecipeDraft.java) is retained only for compatibility. The [builder](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/84c9a16f6f928a9e3617d90a1a868e0740a6d5e4/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipeBuilder.java) ignores the argument and returns itself. Whether you omit the call, pass `4`, or pass `0`, the resulting `RecipeSpec.maxThreads()` returns `1`.
+
+Since `cff82b0d5`, datapack recipes also ignore `max_threads`: each recipe ID has a quota of one factory lane. A `MachineRecipe` constructed directly by an integration can still have its own quota, which is preserved in storage and during network synchronization. See the [datapack and storage codecs](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipe.java).
 
 `priority(int)` controls recipe search order: **smaller values are tried first**, so `0` precedes `1`, and `1` precedes `2`. At equal priority, recipes with more input requirement entries are tried first, followed by recipe ID in ascending order. This counts input requirement entries, excluding level and stage requirements, not item quantities. Priority only determines candidate order; recipes must still satisfy level, input, output-space, and other execution conditions, so the highest-priority candidate is not guaranteed to run.
 
@@ -1363,7 +1367,9 @@ The underlying implementation validates the target/scope combination of `numeric
 | `chemical` | INPUT | YES |
 | `output` | OUTPUT | YES |
 | `parallelism`, `factory_threads` | MACHINE | NO |
-| `recipe_threads` | RECIPE | NO |
+| `recipe_threads` (accepted for compatibility; no effect) | RECIPE | NO |
+
+Legacy `recipe_threads` numeric rules and smart interface mappings are still accepted, but every operation leaves the recipe's lane quota unchanged. For example, adding 3 to a quota of 1 still gives 1. This does not affect `factory_threads`, which adjusts the total number of lanes in the factory. See [modifier evaluation](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/machine/modifier/MachineModifier.java) and [recipe lane quota resolution](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/recipe/EffectiveRecipeResolver.java).
 
 `parallelized` is a Boolean modifier with a dedicated factory. Smart modifiers validate the target/scope combination and chance flag when created, without executing the mapping function; `toModifier` remains subject to the same numeric target constraints.
 

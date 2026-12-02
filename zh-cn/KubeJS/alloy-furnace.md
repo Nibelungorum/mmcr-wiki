@@ -114,7 +114,7 @@ event.registerModifier(
 api.modifier("duration", "input", 0.5, "multiply", false)
 ```
 
-五个参数：`target`（目标）、`scope`（作用域）、有限数 `value`、`operation`（`add` / `multiply` / `subtract` / `divide` / `add_ratio`）、`chance`（是否修饰概率）。有效数值目标 / 作用域组合为 `duration/input`、`energy/input`、`chemical/input`、`heat/input`、`output/output`、`parallelism/machine`、`factory_threads/machine`、`recipe_threads/recipe`。概率修饰仅适用于支持概率的目标（`chemical` 与 `output`）。另有布尔重载 `api.modifier('parallelized', 'recipe', true)`，不带 operation / chance 参数。
+五个参数：`target`（目标）、`scope`（作用域）、有限数 `value`、`operation`（`add` / `multiply` / `subtract` / `divide` / `add_ratio`）、`chance`（是否修饰概率）。有效数值目标 / 作用域组合为 `duration/input`、`energy/input`、`chemical/input`、`heat/input`、`output/output`、`parallelism/machine`、`factory_threads/machine`。旧的 `recipe_threads/recipe` 仍可声明，但不再改变配方线程数。概率修饰仅适用于支持概率的目标（`chemical` 与 `output`）。另有布尔重载 `api.modifier('parallelized', 'recipe', true)`，不带 operation / chance 参数。
 
 绿宝石加速 = 配方耗时 × 0.5。青金石规则针对 `output`，不只是某个物品 ID：本例的铁锭数量 × 2。固定加减和相对于基础值的增减先汇总，最后才应用乘除。
 

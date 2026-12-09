@@ -214,7 +214,7 @@ ServerEvents.recipes( event => {
         type: 'mmcr:machine_recipe',
         recipe_pool: 'mmcr_kubejs:kubejs_distillation_tower',
         tick_time: 300,
-        allow_partial_outputs: true, // 允许部分接收输出，未接收的部分丢弃。
+        allow_partial_outputs: true, // 没有匹配接收端的产物可以跳过。
         requirements: [
             { type: 'minecraft:item', io: 'input', item: '#minecraft:logs', count: 1 },
             {
@@ -240,7 +240,7 @@ ServerEvents.recipes( event => {
 })
 ```
 
-`allow_partial_outputs: true` 使结构端口不足以容纳所有输出时，**多余的输出会被丢弃，而不是让配方失败**。详见 [MachineRecipeSchema](../API/KubeJS#machinerecipeschema)。
+若本次抽中了 3 个火药，且有匹配的槽位但只能再放 2 个，整批都会等待；`allow_partial_outputs: true` 不会把火药减为 2 个，也不会先交付煤和木炭。详见 [MachineRecipeSchema](../API/KubeJS#machinerecipeschema)。
 
 这条配方有 3 个物品输出（煤、木炭、20% 概率的火药），还要求 `min_stage: 2`，因此一段结构不能启动它。产物能否接收由输出总线的槽位、容量、过滤与规划结果决定；一个多槽总线可能容纳多种产物，不能把“输出条目数”直接等同“输出端口数”。
 
@@ -291,7 +291,7 @@ C 字符被绑定到 4 个候选的并集：3 类端口再加一块深板岩砖�
 
 ### `allow_partial_outputs` 与分组结构的协作
 
-`allow_partial_outputs` 默认 false，输出策略是 `REQUIRE_FULL`；启用后为 `ALLOW_PARTIAL`，允许实际容量不能完全接收时输出部分产物，未接收的部分丢弃。它不放宽物品输入、能量输入或阶段门槛。
+`allow_partial_outputs` 默认 false，输出策略是 `REQUIRE_FULL`；启用后为 `ALLOW_PARTIAL`，完成时可以跳过没有匹配接收端的产物。如果接收端存在但装不下，就必须等到剩余产物可以整批交付。它不放宽物品输入、能量输入或阶段门槛。
 
 本例三个完整阶段分别有 1 / 2 / 3 个 `C` 端口候选位，但每个位还可能被选为输入、输出、能量输入或外壳。第一阶段不能满足 `min_stage: 2`；第二阶段即使满足阶段门槛，也可能因没有足够的输入与能量端口而不能运行。阶段号不等于有效输出容量。
 
@@ -303,7 +303,7 @@ RecipeSchema 提供无参 `.allowPartialOutputs()`，向 JSON 写入 true；独�
 
 1. **`.expandableStructure(true)`** 让一台机器 ID 对应一组形态而不是单一结构。
 2. **`.mainStructure(...)` + `.expandStructure(...)` × N** 让玩家按需扩张。
-3. **`mmcr:stage`** 限制最低结构阶段，**`allow_partial_outputs`** 控制输出不足时的策略；两者职责不同。
+3. **`mmcr:stage`** 限制最低结构阶段，**`allow_partial_outputs`** 决定能否跳过没有匹配接收端的产物；两者职责不同。
 
 ## 实现依据
 

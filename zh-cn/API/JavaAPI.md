@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties)。
 
 ## 包路径与边界
 
@@ -958,7 +958,7 @@ RecipeSpec build();
 
 物品数量/流体数量使用 `int`，能量是 `long` **FE/t**；化学品是 `long`。`iFEt`/`oFEt` 是能量输入/输出别名。`consumeChance` 是输入消耗概率，0 表示仍须匹配但不消耗；输出 `chance` 是产出概率，二者不能混淆。普通概率参数需有限且位于 `[0,1]`；闪电输出使用下节说明的概率归一化规则。
 
-`requiredHost` 约束模块配方可接受的宿主，`modifier` 引用已注册修饰符 ID，将其配方修正加入该配方，不要求机器通过 `allowModifier` 允许它，`stageRequirement` 约束最低结构阶段。部分输出开关允许规划器接受可容纳的产出，不表示所有输出都会忽略容量。
+`requiredHost` 约束模块配方可接受的宿主，`modifier` 引用已注册修饰符 ID，将其配方修正加入该配方，不要求机器通过 `allowModifier` 允许它，`stageRequirement` 约束最低结构阶段。完成时默认整批交付。开启 `allowPartialOutputs(true)` 后，只能跳过没有匹配接收端的产物。例如配方产出物品和水：没有接收水的端口时可以只交付物品；有匹配的水罐但剩余空间不足时，整批等待，不会先发物品或只灌入一部分水。见[完成批次交付测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/test/java/cn/howxu/mmcr/internal/runtime/FinishBatchDeliveryTest.java)。
 
 ```java
 static void recipes(RegisterMachineRecipesEvent event) {
@@ -990,7 +990,7 @@ public enum LightningTier {
 
 运行时需要同时加载 AE2（`ae2`）和闪电科技（`ae2lt`）；当前元数据声明的最低版本分别为 `26.1.10-beta` 和 `1.0.1alpha`。闪电通过 MMCR 的 ME 输入、备货、输出、异步输出及样板接口接入，不通过普通能量仓或相邻方块自动传输。缺少任一依赖时闪电需求会阻塞；只依赖公共 API jar 不会提供执行能力。
 
-输出仍检查容量，`allowPartialOutputs` 可允许接受部分产出，但不会提供无限存储。一次性输入扣除成功后，后续输出阻塞不会重新扣除已支付的输入。对应资源 ID、JSON 与 schema 写法见 [KubeJS 闪电配方 IO](KubeJS#lightning-schema)。
+`allowPartialOutputs` 不能让容量不足的闪电输出端口只接收一部分；有匹配端口时须能接收本批的全部闪电。一次性输入扣除成功后，后续输出阻塞不会重新扣除已支付的输入。对应资源 ID、JSON 与 schema 写法见 [KubeJS 闪电配方 IO](KubeJS#lightning-schema)。
 
 以下导入放在文件顶部，方法放在已有注册类的类体中；从已订阅 `NeoForge.EVENT_BUS` 的 `RegisterMachineRecipesEvent` 监听器调用 `lightningRecipes(event)`，仅添加方法不会自动注册配方。`my_mod:lightning_pool` 必须已由机器定义声明。每份配方消耗 100 单位高压闪电，完成时有 25% 概率产出 10 单位超高压闪电；它并不定义两种资源之间的通用换算率。
 
@@ -1877,7 +1877,10 @@ default R applyModifiers(R value, List<RecipeAdjustmentSpec> modifiers); // 返�
 default R applyLevelModifiers(R value, double energyMultiplier, double outputMultiplier); // 返回 value
 default boolean overlaps(R value, RequirementSpec other); // false
 default List<ResourceWakeupSpec<?>> resourceWakeups(R value); // List.of()
+default boolean hasFinishReceiver(R value, PlanningView context); // !context.capabilities().isEmpty()
 ```
+
+[`hasFinishReceiver`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/main/java/cn/howxu/mmcr/publicapi/recipe/requirement/RequirementExecution.java) 判断这项完成时输出有没有匹配的接收端，不检查剩余空间。旧扩展无需新增实现：默认只看匹配的能力列表是否非空。如果自定义输出按载荷选择接收端，可以覆写此方法；如果 `plan` 委托给另一项需求，也可以用 `context.hasFinishReceiver(那项需求)` 委托给同一处理器。
 
 `plan` 只规划，不直接修改真实资源。若扩展数量受修饰符或等级倍率影响，必须覆写相应方法；默认方法不会自动解释载荷。`overlaps` 声明重叠关系，`resourceWakeups` 声明资源变化后需要重新尝试的条件。
 
@@ -1937,6 +1940,7 @@ OutputMode outputMode();
 List<CapabilityAccess> capabilities();
 ReservationsView reservations();
 RequirementPlanSpec plan(RequirementSpec requirement);
+default boolean hasFinishReceiver(RequirementSpec requirement);
 RequirementPlanSpec prepared(long maxParallelism, List<RecipeOperation> operations);
 RequirementPlanSpec deferred(long maxParallelism, OperationPlanner operations, ReservationPlanner reservations);
 RequirementPlanSpec blocked(PlanStatus failure);
@@ -1958,6 +1962,8 @@ long accepted();
 Fit fit();
 enum Fit { NONE, PARTIAL, FULL }
 ```
+
+库提供的 [`PlanningView.hasFinishReceiver(requirement)`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/main/java/cn/howxu/mmcr/publicapi/recipe/extension/PlanningView.java) 与 `plan(requirement)` 使用同一组端口和预留状态，按需求的方向和标签筛选后，交给该需求的处理器判断。返回 `true` 只表示有接收端，不保证此刻能提交输出。接口本身的默认实现是 `!capabilities().isEmpty()`。
 
 `plan(requirement)` 可委托已有注册需求处理器。`prepared` 给出已备好的事务操作，`deferred` 在最终并行度确定后创建操作和预留，`blocked` 返回失败。规划结果包含原始 requirement 索引，便于追踪失败。
 

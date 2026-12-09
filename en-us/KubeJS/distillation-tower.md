@@ -214,7 +214,7 @@ ServerEvents.recipes( event => {
         type: 'mmcr:machine_recipe',
         recipe_pool: 'mmcr_kubejs:kubejs_distillation_tower',
         tick_time: 300,
-        allow_partial_outputs: true, // 允许部分接收输出，未接收的部分丢弃。
+        allow_partial_outputs: true, // Skip outputs that have no matching receiver.
         requirements: [
             { type: 'minecraft:item', io: 'input', item: '#minecraft:logs', count: 1 },
             {
@@ -240,7 +240,7 @@ ServerEvents.recipes( event => {
 })
 ```
 
-With `allow_partial_outputs: true`, when the structure's ports cannot hold all outputs, **excess outputs are discarded instead of causing the recipe to fail**. See [MachineRecipeSchema](../API/KubeJS#machinerecipeschema) for details.
+If the recipe rolls 3 gunpowder but the matching slot has room for only 2, the whole batch waits. `allow_partial_outputs: true` does not reduce the gunpowder to 2 or deliver the coal and charcoal early. See [MachineRecipeSchema](../API/KubeJS#machinerecipeschema) for details.
 
 This recipe has 3 item outputs (coal, charcoal, and gunpowder with a 20% chance) and also requires `min_stage: 2`, so a one-section structure cannot start it. Whether products can be accepted depends on the output bus's slots, capacity, filters, and planning results; a multi-slot bus may hold multiple products, so the "number of output entries" cannot be directly equated with the "number of output ports".
 
@@ -291,7 +291,7 @@ See [MachineStructureBuilderJS](../API/KubeJS#machinestructurebuilderjs) for the
 
 ### How `allow_partial_outputs` Works with Grouped Structures
 
-`allow_partial_outputs` defaults to false, with the output policy `REQUIRE_FULL`; enabling it changes the policy to `ALLOW_PARTIAL`, allowing partial product output when the actual capacity cannot accept everything, with unaccepted portions discarded. It does not relax item input, energy input, or stage thresholds.
+`allow_partial_outputs` defaults to false, with the output policy `REQUIRE_FULL`; enabling it changes the policy to `ALLOW_PARTIAL`, so the machine can skip an output with no matching receiver at completion. If a receiver exists but lacks space, the remaining outputs wait until they can all be delivered together. It does not relax item input, energy input, or stage thresholds.
 
 The three complete stages in this example have 1 / 2 / 3 candidate `C` port positions, respectively, but each position may be used for input, output, energy input, or casing. Stage 1 cannot satisfy `min_stage: 2`; even if stage 2 meets the stage threshold, it may still be unable to run because it lacks enough input and energy ports. The stage number does not equal effective output capacity.
 
@@ -303,7 +303,7 @@ RecipeSchema provides a no-argument `.allowPartialOutputs()` that writes true to
 
 1. **`.expandableStructure(true)`** associates one machine ID with a group of forms rather than a single structure.
 2. **`.mainStructure(...)` + `.expandStructure(...)` × N** lets players expand as needed.
-3. **`mmcr:stage`** constrains the minimum structure stage, while **`allow_partial_outputs`** controls the policy when output capacity is insufficient; they have different responsibilities.
+3. **`mmcr:stage`** constrains the minimum structure stage, while **`allow_partial_outputs`** determines whether the machine can skip an output with no matching receiver; they have different responsibilities.
 
 ## Implementation References
 

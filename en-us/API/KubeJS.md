@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. There are also client-side recipe information events.
 
@@ -3315,7 +3315,7 @@ The single resource ID parameters of `id`, `recipePool`, `custom`, item/tag inpu
 | `maxThreads(int threads)` | Retained for compatibility: ignores the argument and returns the builder. The recipe produced by `createObject()` has a base quota of one factory lane, even if you pass 0, a negative value, or 4. |
 | `parallelized()` / `parallelized(boolean enabled)` | The no-argument form sets `true`; defaults to `false`. |
 | `cancelIfPerTickFails(boolean cancel)` | Sets whether to cancel when a per-tick requirement fails; defaults to `false`. |
-| `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | The no-argument form sets `true`; defaults to `false`. |
+| `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | Defaults to `false`; the no-argument form sets it to `true`. At completion, the machine can then skip an output with no matching receiver. If a receiver exists but lacks space, the whole batch waits. |
 | `deriveRequirements(boolean derive)` | Controls whether requirements are derived from legacy inputs, item outputs, and fluid outputs; defaults to `true`. |
 | `inputs(List<MachineIngredient>)` / `addInput(MachineIngredient)` | The former clears and replaces legacy inputs; the latter appends an input. |
 | `outputs(List<ItemStack>)` / `addOutput(ItemStack, float chance)` | The former clears item outputs, chances, and pending component outputs, setting each chance to 1; the latter appends a stack and its chance. |
@@ -3443,7 +3443,7 @@ For data-driven outputs with stack components, it is usually clearer to provide 
 | `MAX_THREADS` | `RecipeKey<Integer>` | Legacy field. New script-authored recipes have a fixed quota of `1`; MMCR also ignores `max_threads` when loading datapack recipes. |
 | `PARALLELIZED` | `RecipeKey<Boolean>` | The `parallelized` field, defaulting to `false`. |
 | `CANCEL_IF_PER_TICK_FAILS` | `RecipeKey<Boolean>` | The `cancelIfPerTickFails` field, defaulting to `false`. |
-| `ALLOW_PARTIAL_OUTPUTS` | `RecipeKey<Boolean>` | The `allow_partial_outputs` field, defaulting to `false`. |
+| `ALLOW_PARTIAL_OUTPUTS` | `RecipeKey<Boolean>` | `allow_partial_outputs` defaults to `false`. Setting it to `true` lets the machine skip an output with no matching receiver, but not one whose receiver is full. |
 | `SCHEMA` | `RecipeSchema` | The KubeJS-side `RecipeSchema` instance for the `mmcr:machine_recipe` recipe type. |
 
 **Methods**
@@ -3496,11 +3496,13 @@ Source: [Reading and writing script recipes](https://github.com/Nibelungorum/Mod
 
 `allowPartialOutputs` is a special case of a same-name override: in KubeJS 26.1.2-8.0.6, the function map first adds the automatic key setter, then MMCR's explicitly registered no-argument `allowPartialOutputs()`, which overwrites the former. As a result, the schema has **no usable boolean overload**; `.allowPartialOutputs(false)` ignores the argument and still writes `allow_partial_outputs=true`. To disable it, set `allow_partial_outputs: false` in the recipe JSON (also the default) and do not call this function. Only the programmatic `MachineRecipeBuilderJS` supports `allowPartialOutputs(boolean)`; that signature does not apply to the schema.
 
+For example, suppose a recipe produces items and water. With partial outputs enabled, the machine can deliver just the items if there is no water outlet. If a matching tank exists but lacks space, both outputs wait; neither is delivered early or in part. See the [batch delivery tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/test/java/cn/howxu/mmcr/internal/runtime/FinishBatchDeliveryTest.java).
+
 #### Lightning Recipe IO Types {#lightning-schema}
 
 Both AE2 (`ae2`) and AE2LT (`ae2lt`) must be loaded at runtime; the current metadata declares minimum versions of `26.1.10-beta` and `1.0.1alpha`, respectively. Lightning participates in IO through MMCR's ME Input, Stocking, Output, Async Output, and Pattern Interfaces, not ordinary energy hatches or automatic adjacent-block transfer. If either dependency is absent, lightning requirements block; being able to construct a declaration does not make the machine executable.
 
-`ae2lt:high_voltage` identifies high-voltage lightning and `ae2lt:extreme_high_voltage` identifies extreme-high-voltage lightning. They match separately without automatic conversion. Do not pass enum names, the unnamespaced `high_voltage`, or the internal capability ID `ae2lt:lightning`. Amounts are one-shot IO per parallel recipe, not FE/t or lightning entity spawning: inputs are consumed at start, outputs are produced at completion, and actual amounts scale with parallelism. Outputs still check capacity; `allowPartialOutputs` accepts partial outputs without providing unlimited space. Later blocked outputs do not charge already-paid one-shot inputs again.
+`ae2lt:high_voltage` identifies high-voltage lightning and `ae2lt:extreme_high_voltage` identifies extreme-high-voltage lightning. They match separately without automatic conversion. Do not pass enum names, the unnamespaced `high_voltage`, or the internal capability ID `ae2lt:lightning`. Amounts are one-shot IO per parallel recipe, not FE/t or lightning entity spawning: inputs are consumed at start, outputs are produced at completion, and actual amounts scale with parallelism. If a matching lightning output port lacks space, the whole batch waits even with `allowPartialOutputs` enabled. Later blocked outputs do not charge already-paid one-shot inputs again.
 
 The schema's `tierId` likewise accepts only `ae2lt:high_voltage` and `ae2lt:extreme_high_voltage`. `amount` uses a positive `long` component and is capped at `2147483647` when converted to a declaration. Unknown IDs and nonpositive amounts are rejected. Output chance is read using a `float` component and normalized to `[0,1]`. The schema has **only two-argument `lightningOutput`**; chance-based output must use `lightningOutputChance`, not the programmatic builder's three-argument overload.
 

@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。此外还有客户端配方说明事件。
 
@@ -3315,7 +3315,7 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 | `maxThreads(int threads)` | 兼容旧脚本：忽略参数并返回当前构建器。`createObject()` 生成的配方基础线程配额固定为 1，即使传 0、负数或 4 也一样。 |
 | `parallelized()` / `parallelized(boolean enabled)` | 无参设置 `true`，默认 `false`。 |
 | `cancelIfPerTickFails(boolean cancel)` | 设置每 tick 需求失败时的取消标志，默认 `false`。 |
-| `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | 无参设置 `true`，默认 `false`。 |
+| `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | 无参设置 `true`，默认 `false`。启用后，配方完成时可跳过没有匹配接收端的产物；已有接收端装不下时，整批等待。 |
 | `deriveRequirements(boolean derive)` | 是否把传统输入、物品输出、流体输出派生为需求，默认 `true`。 |
 | `inputs(List<MachineIngredient>)` / `addInput(MachineIngredient)` | 前者清空并替换传统输入，后者追加。 |
 | `outputs(List<ItemStack>)` / `addOutput(ItemStack, float chance)` | 前者清空物品输出、概率和暂存的组件输出，每项概率设为 1；后者追加栈及概率。 |
@@ -3443,7 +3443,7 @@ MMCREvents.server(event => {
 | `MAX_THREADS` | `RecipeKey<Integer>` | 兼容字段。脚本新建配方的配额固定为 `1`；MMCR 加载数据包配方时也忽略 `max_threads`。 |
 | `PARALLELIZED` | `RecipeKey<Boolean>` | `parallelized` 字段，默认 `false`。 |
 | `CANCEL_IF_PER_TICK_FAILS` | `RecipeKey<Boolean>` | `cancelIfPerTickFails` 字段，默认 `false`。 |
-| `ALLOW_PARTIAL_OUTPUTS` | `RecipeKey<Boolean>` | `allow_partial_outputs` 字段，默认 `false`。 |
+| `ALLOW_PARTIAL_OUTPUTS` | `RecipeKey<Boolean>` | `allow_partial_outputs` 字段，默认 `false`。设为 `true` 可跳过没有匹配接收端的产物，不能跳过已满的匹配端口。 |
 | `SCHEMA` | `RecipeSchema` | KubeJS 端 `mmcr:machine_recipe` 配方类型的 `RecipeSchema` 实例。 |
 
 **方法**
@@ -3496,11 +3496,13 @@ schema 的必需键是 `recipe_pool`、`tick_time`、`requirements`；`outputs` 
 
 `allowPartialOutputs` 是同名覆盖的特例：KubeJS 26.1.2-8.0.6 的函数 map 先加入自动键 setter，再加入 MMCR 显式注册的无参 `allowPartialOutputs()`，后者覆盖前者。因此 schema 上**没有可用的布尔重载**；`.allowPartialOutputs(false)` 会忽略传入参数，仍写入 `allow_partial_outputs=true`。需要禁用时，在配方 JSON 中设置 `allow_partial_outputs: false`（默认也是 false），并且不再调用此函数。只有编程式 `MachineRecipeBuilderJS` 支持 `allowPartialOutputs(boolean)`，不能将其签名套用到 schema。
 
+例如配方同时产出物品和水：开启部分输出后，没有接收水的端口时可以只交付物品；有匹配的水罐但空间不足时，物品和水都要等，不会先交付其中一部分。见[完成批次交付测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/test/java/cn/howxu/mmcr/internal/runtime/FinishBatchDeliveryTest.java)。
+
 #### 闪电科技配方 IO 类型 {#lightning-schema}
 
 运行时必须同时加载 AE2（`ae2`）和闪电科技（`ae2lt`）；当前元数据声明的最低版本分别为 `26.1.10-beta` 和 `1.0.1alpha`。闪电通过 MMCR 的 ME 输入、备货、输出、异步输出和样板接口参与 IO，不走普通能量仓或相邻方块自动传输。缺少任一依赖时闪电需求会阻塞，能构造声明不代表机器可以执行。
 
-`ae2lt:high_voltage` 表示高压闪电，`ae2lt:extreme_high_voltage` 表示极高压闪电，两者分别匹配，不会自动转换。不要传枚举名、无命名空间的 `high_voltage`，或内部能力 ID `ae2lt:lightning`。数量是每份并行配方的一次性 IO，不是 FE/t 或召唤闪电实体：启动扣输入、完成产输出，实际数量随并行份数缩放。输出仍检查容量，`allowPartialOutputs` 允许部分产出但不提供无限空间；后续输出阻塞不会重新扣除已支付的一次性输入。
+`ae2lt:high_voltage` 表示高压闪电，`ae2lt:extreme_high_voltage` 表示极高压闪电，两者分别匹配，不会自动转换。不要传枚举名、无命名空间的 `high_voltage`，或内部能力 ID `ae2lt:lightning`。数量是每份并行配方的一次性 IO，不是 FE/t 或召唤闪电实体：启动扣输入、完成产输出，实际数量随并行份数缩放。有匹配的闪电输出端口时，即使开启 `allowPartialOutputs`，容量不足也会让整批等待；后续输出阻塞不会重新扣除已支付的一次性输入。
 
 schema 的 `tierId` 同样只接受 `ae2lt:high_voltage` 和 `ae2lt:extreme_high_voltage`。`amount` 使用正 `long` 组件，进入声明时饱和到 `2147483647`；未知 ID 或非正数量被拒绝。输出概率由 `float` 组件读取后归一化到 `[0,1]`。schema **只有两参数 `lightningOutput`**，概率输出必须调用 `lightningOutputChance`，不能照抄编程式构建器的三参数重载。
 

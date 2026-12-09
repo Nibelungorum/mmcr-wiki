@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`cff82b0d5`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -958,7 +958,7 @@ Source: [Candidate ordering and minimum-level checks](https://github.com/Nibelun
 
 Item and fluid amounts use `int`, energy uses `long` **FE/t** (not the recipe's total energy consumption), and chemical amounts use `long`. `iFEt`/`oFEt` are energy input/output aliases. `consumeChance` is the input consumption probability; 0 means the input must still match but is not consumed. Output `chance` is the production probability; do not confuse the two. Ordinary probability parameters must be finite and within `[0,1]`; lightning outputs use the normalization described in the next section.
 
-`requiredHost` restricts which hosts can run the module recipe. `modifier` adds a registered modifier's recipe adjustments directly to this recipe; the machine does not need to allow that ID through `allowModifier`. `stageRequirement` sets the minimum structure stage. Partial output switching allows the planner to accept outputs that can be accommodated, but does not mean that all outputs ignore capacity.
+`requiredHost` restricts which hosts can run the module recipe. `modifier` adds a registered modifier's recipe adjustments directly to this recipe; the machine does not need to allow that ID through `allowModifier`. `stageRequirement` sets the minimum structure stage. By default, the machine delivers the whole batch at completion. With `allowPartialOutputs(true)`, it can skip an output only if there is no matching receiver. For a recipe that produces items and water, no water outlet means the items can be delivered on their own. If a matching tank exists but lacks space, the whole batch waits: the machine neither delivers the items early nor fills the tank partway. See the [batch delivery tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/test/java/cn/howxu/mmcr/internal/runtime/FinishBatchDeliveryTest.java).
 
 ```java
 static void recipes(RegisterMachineRecipesEvent event) {
@@ -990,7 +990,7 @@ A `null` tier throws `NullPointerException`; `amount <= 0` throws `IllegalArgume
 
 Both AE2 (`ae2`) and AE2LT (`ae2lt`) must be loaded at runtime; the current metadata declares minimum versions of `26.1.10-beta` and `1.0.1alpha`, respectively. Lightning uses MMCR's ME Input, Stocking, Output, Async Output, and Pattern Interfaces, not ordinary energy hatches or automatic adjacent-block transfer. If either dependency is absent, lightning requirements block; depending only on the public API jar does not provide execution support.
 
-Outputs still check capacity. `allowPartialOutputs` may accept partial outputs but does not provide unlimited storage. Once one-shot inputs have been successfully paid, later blocked outputs do not charge them again. See [KubeJS Lightning Recipe IO](KubeJS#lightning-schema) for resource IDs, JSON, and schema syntax.
+If there is a matching lightning output port, the full lightning output for the batch must fit. `allowPartialOutputs` does not let the port take just part of it. Once one-shot inputs have been successfully paid, later blocked outputs do not charge them again. See [KubeJS Lightning Recipe IO](KubeJS#lightning-schema) for resource IDs, JSON, and schema syntax.
 
 Place the imports at the top of the file and the method in an existing registration class. Call `lightningRecipes(event)` from a `RegisterMachineRecipesEvent` listener already subscribed to `NeoForge.EVENT_BUS`; merely adding the method does not register a recipe. The machine definition must already declare `my_mod:lightning_pool`. Each recipe consumes 100 units of high-voltage lightning and has a 25% chance to produce 10 units of extreme-high-voltage lightning at completion. This does not establish a general conversion ratio between the resources.
 
@@ -1877,7 +1877,10 @@ default R applyModifiers(R value, List<RecipeAdjustmentSpec> modifiers); // 返�
 default R applyLevelModifiers(R value, double energyMultiplier, double outputMultiplier); // 返回 value
 default boolean overlaps(R value, RequirementSpec other); // false
 default List<ResourceWakeupSpec<?>> resourceWakeups(R value); // List.of()
+default boolean hasFinishReceiver(R value, PlanningView context); // !context.capabilities().isEmpty()
 ```
+
+[`hasFinishReceiver`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/main/java/cn/howxu/mmcr/publicapi/recipe/requirement/RequirementExecution.java) checks whether this output has a matching receiver at completion, not how much space is available. Existing extensions need no changes: the default returns true if the list of matching capabilities is nonempty. Override it if your payload determines which receiver to use. If `plan` delegates to another requirement, call `context.hasFinishReceiver(requirement)` with that same requirement to delegate the receiver check as well.
 
 `plan` only plans; it does not directly modify actual resources. If extension quantities are affected by modifiers or level multipliers, override the corresponding methods; the defaults do not automatically interpret the payload. `overlaps` declares overlap relationships, and `resourceWakeups` declares conditions for retrying after resource changes.
 
@@ -1937,6 +1940,7 @@ OutputMode outputMode();
 List<CapabilityAccess> capabilities();
 ReservationsView reservations();
 RequirementPlanSpec plan(RequirementSpec requirement);
+default boolean hasFinishReceiver(RequirementSpec requirement);
 RequirementPlanSpec prepared(long maxParallelism, List<RecipeOperation> operations);
 RequirementPlanSpec deferred(long maxParallelism, OperationPlanner operations, ReservationPlanner reservations);
 RequirementPlanSpec blocked(PlanStatus failure);
@@ -1958,6 +1962,8 @@ long accepted();
 Fit fit();
 enum Fit { NONE, PARTIAL, FULL }
 ```
+
+MMCR's implementation of [`PlanningView.hasFinishReceiver(requirement)`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/main/java/cn/howxu/mmcr/publicapi/recipe/extension/PlanningView.java) uses the same ports and reservations as `plan(requirement)`. It filters ports by the requirement's direction and tags, then asks the requirement's handler whether there is a receiver. A result of `true` does not guarantee the output can be delivered now. The interface default is `!capabilities().isEmpty()`.
 
 `plan(requirement)` can delegate to an existing registered requirement handler. `prepared` supplies prepared transaction operations, `deferred` creates operations and reservations after the final parallelism is determined, and `blocked` returns a failure. Planning results include the original requirement index to help trace failures.
 

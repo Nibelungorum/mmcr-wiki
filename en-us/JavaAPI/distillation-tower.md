@@ -5,7 +5,7 @@ order: 6
 
 # Distillation Tower
 
-The distillation tower demonstrates **a base structure and two expanded forms**, and uses one recipe to demonstrate guaranteed outputs, chance outputs, and permitted output disposal.
+The distillation tower has **a base structure and two expanded forms**. Its recipe shows how guaranteed and chance outputs work and what happens when an output has no matching receiver.
 
 ## Entry Points and Type Signatures
 
@@ -132,7 +132,7 @@ Each `fullStructure(...)` / `expandStructure(...)` configures an independent `St
 
 The row count in the table is a pattern coordinate; do not describe “4 rows” as “4 z slices.” `X` is polished blackstone, `A` is deepslate bricks, `B` is polished blackstone bricks, and `D` is gilded blackstone. `E` is the controller; `C` can be an item input/output, energy input, or decorative deepslate bricks. Unbound spaces ignore that position.
 
-Expansion increases the available positions for ports, but does not automatically change a recipe's output count, probability, or disposal option. To require a minimum stage for a recipe, use `stageRequirement(int)` on `RecipeDraft`; this example recipe does not call it.
+Expansion increases the available positions for ports, but does not automatically change a recipe's output count, probability, or partial output policy. To require a minimum stage for a recipe, use `stageRequirement(int)` on `RecipeDraft`; this example recipe does not call it.
 
 ## Multiple Outputs and Chance Outputs
 
@@ -161,13 +161,13 @@ The base recipe consumes one item in the `minecraft:logs` tag at 20 FE/t over 20
 | `inputItem(ItemTags.LOGS, 1)` | `TagKey<Item>, int` | Tag-matched input |
 | `outputItem(Items.COAL, 4)` | `Item, int` | Guaranteed output; repeated calls append different products |
 | `outputChance(new ItemStack(...), 0.5f)` | `ItemStack, float` | Probability of the output stack, not halving its count |
-| `allowPartialOutputs(true)` | `boolean` | Permits discarding outputs that cannot fit when capacity is insufficient |
+| `allowPartialOutputs(true)` | `boolean` | Skips outputs with no matching receiver at completion, but never shortens a delivery to an existing receiver |
 
 ### Disposal Semantics and Capacity Planning
 
-By default, recipes cannot directly discard products that do not fit; insufficient output capacity affects processing. `allowPartialOutputs(true)` explicitly accepts product loss: the output stage inserts what fits into the available space, while the remainder may be discarded rather than kept in an invisible queue for the player to retrieve.
+By default, the machine must deliver every item the recipe actually produces. With `allowPartialOutputs(true)`, it can skip sticks that have no matching receiver and still deliver the coal and gunpowder.
 
-Chance outputs are still inserted through their corresponding output ports; whether the random roll succeeds and whether capacity is available are separate concerns. A “50% chance” does not imply that no output capacity is required. With partial outputs disabled, output capacity must still be planned; with it enabled, disposal due to insufficient capacity is allowed.
+The 50% roll determines whether this run produces two sticks. If it produces none, no space is needed for sticks. If it produces both and the matching slot has room for only one, the whole batch waits. The machine does not discard the second stick or deliver the coal and gunpowder early.
 
 The distillation tower is particularly useful for illustrating this tradeoff: the base form has only one `C` candidate cell, while the recipe simultaneously needs input, output, and energy supply. Expansions provide more independent port locations, and players should place ports according to the actual IO layout. The code has no fluid output, so this example should not be interpreted as a fluid-distillation recipe based only on the machine name.
 

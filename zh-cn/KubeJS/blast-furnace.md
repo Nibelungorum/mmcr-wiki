@@ -197,7 +197,7 @@ KubeJS 的 `MachineRecipeSchema` 提供键与链式函数，最终由 `MachineRe
 字段含义：
 
 - `type`：配方类型，必须为 `'mmcr:machine_recipe'`。
-- `recipe_pool`：配方所属的单个池 ID，必须是至少一台机器定义声明过的池。机器的 `.recipePool(String... ids)` 可以声明多个池，配方池直接参与运行时检索，并非只用于 JEI 展示。未显式指定时机器默认使用自身 ID 作为池；本例显式绑定。
+- `recipe_pool`：配方所属的单个池 ID，必须是至少一台机器定义声明过的池。机器的 `.recipePool(String... ids)` 可以声明多个池，配方池直接参与运行时检索，并非只用于 JEI 展示。未显式指定时机器默认使用自身 ID 作为池；本例显式绑定。上游[客户端布局示例](../API/KubeJS#jei-recipe-layouts)也用这个池 ID 为高炉选择 `big`；不需要修改配方 JSON。
 - `tick_time`：配方总耗时，以tick为单位。
 - `parallelized`：是否允许该配方被并行。
 - `requirements`：必填的需求数组，允许将物品、流体及能量输入 / 输出都写在这里。具体字段由条目类型决定：

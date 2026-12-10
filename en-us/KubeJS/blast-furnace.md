@@ -197,7 +197,7 @@ KubeJS's `MachineRecipeSchema` provides keys and chained functions, while `Machi
 Field meanings:
 
 - `type`: The recipe type; must be `'mmcr:machine_recipe'`.
-- `recipe_pool`: The single pool ID to which the recipe belongs; the pool must have been declared by at least one machine definition. A machine's `.recipePool(String... ids)` can declare multiple pools. Recipe pools participate directly in runtime lookup, rather than only serving JEI display. If not explicitly specified, a machine uses its own ID as the pool by default; this example binds it explicitly.
+- `recipe_pool`: The single pool ID to which the recipe belongs; the pool must have been declared by at least one machine definition. A machine's `.recipePool(String... ids)` can declare multiple pools. Recipe pools participate directly in runtime lookup, rather than only serving JEI display. If not explicitly specified, a machine uses its own ID as the pool by default; this example binds it explicitly. The upstream [client layout example](../API/KubeJS#jei-recipe-layouts) uses the same pool ID to select `big` for the blast furnace. No recipe JSON changes are needed.
 - `tick_time`: The recipe's total processing time, in ticks.
 - `parallelized`: Whether the recipe is allowed to run in parallel.
 - `requirements`: The required array of requirements. Item, fluid, and energy inputs / outputs can all be written here. The specific fields depend on the entry type:

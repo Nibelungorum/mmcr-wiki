@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -2438,9 +2438,9 @@ event.register(MACHINE, new ControllerRenderer() {
 
 Source code: [rendering signatures](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/client/render/ControllerRenderer.java), [published state view](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/client/render/ControllerRenderContext.java).
 
-## 18. JEI workstations and recipe information
+## 18. JEI workstations, recipe information, and page layouts {#_18-jei-workstations-and-recipe-information}
 
-`cn.howxu.mmcr.publicapi.client.jei`, event in `.event`
+The workstation and recipe information events are in `cn.howxu.mmcr.publicapi.event`. The layout event and size enum are in `cn.howxu.mmcr.publicapi.client.jei`.
 
 ### `RegisterJeiWorkstationsEvent` and `WorkstationRegistrar`
 
@@ -2479,6 +2479,37 @@ Identifier recipeTypeId();
 ```
 
 The association is read based on the specific subinterface; the stack getter returns a copy, which cannot be changed to adjust the registered workbench.
+
+### JEI recipe pool layouts {#jei-recipe-layouts}
+
+When JEI registers machine recipe categories on the client, MMCR posts [`RegisterJeiRecipeLayoutsEvent`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/publicapi/client/jei/RegisterJeiRecipeLayoutsEvent.java) on `NeoForge.EVENT_BUS`. Pass the **recipe pool ID** from the server recipe's `recipe_pool` field. Every recipe in that pool uses the selected layout.
+
+```java
+// RegisterJeiRecipeLayoutsEvent
+public void setCategoryForRecipePool(Identifier poolId, RecipeLayoutSize size);
+public void setCategoryForRecipePool(Identifier poolId, String size);
+public void setCategoryForRecipePool(String poolId, RecipeLayoutSize size);
+public void setCategoryForRecipePool(String poolId, String size);
+
+// RecipeLayoutSize: SMALL, MEDIUM, BIG
+public static RecipeLayoutSize parse(String value);
+```
+
+[`SMALL` and `MEDIUM`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/compat/jei/recipe/layout/FixedRecipeLayout.java) use fixed layouts of 168 × 71 and 168 × 110, respectively. `BIG` adjusts to the GUI scale. [Size strings](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/publicapi/client/jei/RecipeLayoutSize.java) are case-insensitive; an unknown value throws `IllegalArgumentException`. Pools without an override use the player's `jei.recipe_layout` setting, which defaults to `MEDIUM`. If several listeners assign a size to the same pool during registration, the last assignment wins. Java and KubeJS follow listener execution order; scripts do not automatically override Java.
+
+For example, this client-only subscriber selects the large layout for the built-in blast furnace pool:
+
+```java
+@EventBusSubscriber(value = Dist.CLIENT)
+public final class JeiRecipeLayoutsExample {
+    @SubscribeEvent
+    public static void registerLayouts(RegisterJeiRecipeLayoutsEvent event) {
+        event.setCategoryForRecipePool("mmcr:blast_furnace", RecipeLayoutSize.BIG);
+    }
+}
+```
+
+See the [upstream Java example](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/org/nibelungorum/client/JeiRecipeLayoutExamples.java) for the imports and the [layout registration implementation](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/internal/client/JeiRecipeLayouts.java) for override order and configuration fallback.
 
 ### `RegisterJeiRecipeInformationEvent` and `RecipeInformationRegistrar`
 

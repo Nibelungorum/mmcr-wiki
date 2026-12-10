@@ -162,7 +162,7 @@ public static void registerWorkstations(RegisterJeiWorkstationsEvent event) {
 1. `addRecipePoolWorkstation(poolId, item)`: makes the vanilla blast furnace a workstation for the `mmcr:blast_furnace` recipe-pool page.
 2. `addMachineWorkstation(machineId, recipeTypeId)`: makes the MMCR blast furnace controller a workstation for the `minecraft:smelting` JEI recipe type.
 
-This is only a client-side JEI page association. It neither automatically registers vanilla smelting recipes in the blast-furnace recipe pool nor changes machine processing logic.
+This is only a client-side JEI page association. It neither automatically registers vanilla smelting recipes in the blast-furnace recipe pool nor changes machine processing logic. The client-side [recipe pool layout event](../API/JavaAPI#jei-recipe-layouts) controls the page size separately. The upstream example selects `BIG` for `mmcr:blast_furnace`, so the pool's pages follow the GUI scale.
 
 ## How the Three Registration Stages Work Together
 

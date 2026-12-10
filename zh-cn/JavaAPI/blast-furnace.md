@@ -161,7 +161,7 @@ public static void registerWorkstations(RegisterJeiWorkstationsEvent event) {
 1. `addRecipePoolWorkstation(poolId, item)`：把原版高炉作为 `mmcr:blast_furnace` 配方池页面的工作站。
 2. `addMachineWorkstation(machineId, recipeTypeId)`：把 MMCR 高炉机器的控制器作为 `minecraft:smelting` 这个 JEI 配方类型的工作站。
 
-这只是客户端 JEI 页面关联，不会把原版熔炼配方自动注册进高炉配方池，也不会改变机器加工逻辑。
+这只是客户端 JEI 页面关联，不会把原版熔炼配方自动注册进高炉配方池，也不会改变机器加工逻辑。高炉配方页的大小另由客户端的[配方池布局事件](../API/JavaAPI#jei-recipe-layouts)指定：上游示例为 `mmcr:blast_furnace` 选择 `BIG`，让该池的页面随 GUI 缩放调整。
 
 ## 三个注册阶段如何协作
 

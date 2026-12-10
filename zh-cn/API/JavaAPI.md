@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties)。
 
 ## 包路径与边界
 
@@ -2438,9 +2438,9 @@ event.register(MACHINE, new ControllerRenderer() {
 
 源码：[渲染签名](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/client/render/ControllerRenderer.java)、[已发布状态视图](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/client/render/ControllerRenderContext.java)。
 
-18. JEI 工作台与说明
+18. JEI 工作台、配方说明与页面布局
 
-`cn.howxu.mmcr.publicapi.client.jei`, 事件在 `.event`
+工作台与配方说明事件位于 `cn.howxu.mmcr.publicapi.event`；布局事件与尺寸枚举位于 `cn.howxu.mmcr.publicapi.client.jei`。
 
 ### `RegisterJeiWorkstationsEvent` 与 `WorkstationRegistrar`
 
@@ -2479,6 +2479,36 @@ Identifier recipeTypeId();
 ```
 
 根据具体子接口读取关联；堆栈 getter 返回副本，不能通过更改它调整已注册工作台。
+
+### JEI 配方池布局 {#jei-recipe-layouts}
+
+客户端在 JEI 注册机器配方分类时，通过 `NeoForge.EVENT_BUS` 发布 [`RegisterJeiRecipeLayoutsEvent`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/publicapi/client/jei/RegisterJeiRecipeLayoutsEvent.java)。传入服务端配方的 **配方池 ID**（`recipe_pool`），整池配方共用所选布局。
+```java
+// RegisterJeiRecipeLayoutsEvent
+public void setCategoryForRecipePool(Identifier poolId, RecipeLayoutSize size);
+public void setCategoryForRecipePool(Identifier poolId, String size);
+public void setCategoryForRecipePool(String poolId, RecipeLayoutSize size);
+public void setCategoryForRecipePool(String poolId, String size);
+
+// RecipeLayoutSize：SMALL、MEDIUM、BIG
+public static RecipeLayoutSize parse(String value);
+```
+
+[`SMALL` 和 `MEDIUM`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/compat/jei/recipe/layout/FixedRecipeLayout.java) 分别采用固定的 168 × 71 和 168 × 110 布局；`BIG` 随 GUI 缩放调整布局。[尺寸字符串](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/publicapi/client/jei/RecipeLayoutSize.java)不区分大小写；未知值抛出 `IllegalArgumentException`。未指定的池使用玩家的客户端配置 `jei.recipe_layout`，默认 `MEDIUM`。同一池在一次注册中以最后一次赋值为准；Java 与 KubeJS 按监听器实际执行顺序生效，脚本不一定覆盖 Java。
+
+例如，在仅客户端加载的订阅类中把内置高炉配方池设为大布局：
+
+```java
+@EventBusSubscriber(value = Dist.CLIENT)
+public final class JeiRecipeLayoutsExample {
+    @SubscribeEvent
+    public static void registerLayouts(RegisterJeiRecipeLayoutsEvent event) {
+        event.setCategoryForRecipePool("mmcr:blast_furnace", RecipeLayoutSize.BIG);
+    }
+}
+```
+
+完整导入见[上游 Java 示例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/org/nibelungorum/client/JeiRecipeLayoutExamples.java)；覆盖顺序与配置回退见[布局收集实现](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/internal/client/JeiRecipeLayouts.java)。
 
 ### `RegisterJeiRecipeInformationEvent` 与 `RecipeInformationRegistrar`
 

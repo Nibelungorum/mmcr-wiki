@@ -4,9 +4,9 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
-MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. There are also client-side recipe information events.
+MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. The client event lets you add JEI recipe descriptions and choose a page layout for each recipe pool.
 
 The KubeJS bridge uses the underlying `cn.howxu.mmcr.api` types directly. The addon-facing `cn.howxu.mmcr.publicapi` is a separate interface layer; you cannot simply replace the signatures or `Java.loadClass` paths on this page with `publicapi`. This page retains the applicable registration, structure, tier, behavior, network, and text sections, and documents new entry points according to their actual implementations.
 
@@ -200,7 +200,7 @@ const ids = MMCREvents.events()
 
 - `MMCREvents.startup` callbacks run under `ScriptType.STARTUP`. Register machine definitions, tier types, tiers, modifiers, and controller screen text here.
 - `MMCREvents.server` callbacks run within a KubeJS content transaction under `ScriptType.SERVER`. Structure `build()` calls must run in this window.
-- `MMCREvents.client` registers client-side JEI recipe information. If JEI is not loaded, registration is ignored and a warning is logged only once.
+- Use `MMCREvents.client` to register JEI recipe descriptions and recipe pool layouts. If JEI is not loaded, the event ignores these calls and logs at most one warning per event instance.
 - `postStartup()`, `postServer()`, `postClient()`, and `group()` are Java-side event group lifecycle methods; ordinary scripts should use only the event group's listener entry points.
 - The event group is also available under the plugin-registered name `mmcr`. For compatibility and readability, prefer the `MMCREvents` alias in machine definition scripts.
 :::
@@ -209,7 +209,7 @@ const ids = MMCREvents.events()
 
 The first ID parameter of `addRecipePoolInfo` / `addRecipeInfo` has both `String` and `Identifier` overloads; `translationKey` and `arguments` are unchanged. Both remain subject to `available()`: when unavailable, they neither parse IDs nor add entries.
 
-> `cn.howxu.mmcr.compat.kubejs.RecipeInformationEventJS` is the client event object for `MMCREvents.client`, used to add localized descriptions to JEI recipe pool pages or individual recipes.
+> `cn.howxu.mmcr.compat.kubejs.RecipeInformationEventJS` is the client event object for `MMCREvents.client`, used to add localized descriptions to a JEI recipe pool or an individual recipe, or to set the page layout for an entire pool.
 
 #### `addRecipePoolInfo(String poolId, String translationKey, Object... arguments) → void`
 
@@ -231,7 +231,21 @@ MMCREvents.client(event => {
 })
 ```
 
-If JEI is not loaded, both methods ignore registration and emit a warning only once.
+#### Recipe pool layouts: `setCategoryForRecipePool` {#jei-recipe-layouts}
+
+Subscribe to `MMCREvents.client` in `kubejs/client_scripts/`. Both [script overloads](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/compat/kubejs/RecipeInformationEventJS.java) return `void`: `setCategoryForRecipePool(String poolId, String size)` and `setCategoryForRecipePool(Identifier poolId, String size)`. Use the `recipe_pool` value from the recipe JSON as the first argument, not an individual recipe ID. This setting only affects the JEI display.
+
+```javascript
+MMCREvents.client(event => {
+    event.setCategoryForRecipePool("mmcr_kubejs:kubejs_cracker", "small")
+    event.setCategoryForRecipePool("mmcr_kubejs:kubejs_purpur_furnace", "medium")
+    event.setCategoryForRecipePool("mmcr_kubejs:kubejs_blast_furnace", "big")
+})
+```
+
+`small` and `medium` use fixed layouts; `big` follows the GUI scale. Size strings are case-insensitive but cannot have leading or trailing spaces. An invalid size or malformed ID string throws `IllegalArgumentException`. If JEI is not loaded, the call is ignored without parsing its arguments.
+
+If no listener sets a size for a pool, JEI uses the player's `jei.recipe_layout` setting (default: `MEDIUM`). If the same pool is set more than once, the last assignment wins; neither Java nor scripts have automatic precedence. See the [upstream client script](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/example/client_scripts/JEI_Recipe_Layouts.js) and the [Java layout event](JavaAPI#jei-recipe-layouts).
 
 ## 2. Startup Callbacks
 
@@ -4377,7 +4391,7 @@ These methods are `registerRecipeFactories(RecipeFactoryRegistry)`, `registerRec
 - Call `MMCREvents.postServer()` and commit the transaction through `Plugin.completeServerReload(...)` after loading `ScriptType.SERVER` scripts.
 - Call `MMCREvents.postStartup()` and `StartupContentRegistration.completeKubeJSStartupIfReady()` after loading `ScriptType.STARTUP` scripts.
 
-Before client script loading, the error count is recorded; afterward, the recipe information event is posted. Client descriptions for that cycle are replaced only if JEI is available and the error count has not increased. `startupScriptsLoaded() → boolean` is a Java-side state query, not an entry point for reopening the startup window.
+Before client script loading, the error count is recorded; afterward, the recipe information event is posted. The new script declarations replace the previous recipe descriptions and layouts only if JEI is available and the error count has not increased. Otherwise, the previous declarations stay in effect.
 
 Scripts do not need to reference `Plugin` directly.
 

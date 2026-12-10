@@ -4,9 +4,9 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`3eb7ead48`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
-MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。此外还有客户端配方说明事件。
+MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。客户端事件可注册 JEI 配方说明，也可按配方池选择页面布局。
 
 KubeJS 桥接直接使用 `cn.howxu.mmcr.api` 底层类型；面向附属 Mod 的 `cn.howxu.mmcr.publicapi` 是另一层接口，不能把本文签名或 `Java.loadClass` 路径机械替换为 `publicapi`。本页保留有效的注册、结构、等级、行为、网络和文本章节，新增入口也按真实调用实现说明。
 
@@ -200,7 +200,7 @@ const ids = MMCREvents.events()
 
 - `MMCREvents.startup` 的回调运行在 `ScriptType.STARTUP`，机器定义、等级类型、等级、修饰符和控制器屏幕文本注册应放在这里。
 - `MMCREvents.server` 的回调运行在 `ScriptType.SERVER` 的 KubeJS 内容事务内，结构的 `build()` 必须在这个窗口中执行。
-- `MMCREvents.client` 用于注册 JEI 客户端配方信息；未加载 JEI 时注册会被忽略并只记录一次警告。
+- `MMCREvents.client` 用于注册 JEI 配方说明和配方池页面布局；未加载 JEI 时忽略这些调用，每个事件实例只记录一次警告。
 - `postStartup()`、`postServer()`、`postClient()` 和 `group()` 是 Java 侧事件组生命周期方法；普通脚本只应使用事件组的监听入口。
 - 事件组同时以插件注册的 `mmcr` 名称存在；为了兼容和可读性，机器定义脚本优先使用 `MMCREvents` 别名。
 :::
@@ -209,7 +209,7 @@ const ids = MMCREvents.events()
 
 `addRecipePoolInfo` / `addRecipeInfo` 的首个 ID 参数各有 `String` 与 `Identifier` 两种重载；`translationKey` 和 `arguments` 不变。仍受 `available()` 的可用性检查约束，不可用时不解析 ID、不添加条目。
 
-> `cn.howxu.mmcr.compat.kubejs.RecipeInformationEventJS` 是 `MMCREvents.client` 的客户端事件对象，用于给 JEI 配方池页或单条配方添加本地化说明。
+> `cn.howxu.mmcr.compat.kubejs.RecipeInformationEventJS` 是 `MMCREvents.client` 的客户端事件对象，可以给 JEI 配方池页或单条配方添加本地化说明，也可以指定整池的页面布局。
 
 #### `addRecipePoolInfo(String poolId, String translationKey, Object... arguments) → void`
 
@@ -231,7 +231,21 @@ MMCREvents.client(event => {
 })
 ```
 
-未加载 JEI 时，这两个方法忽略注册并只输出一次警告。
+#### 配方池页面布局：`setCategoryForRecipePool` {#jei-recipe-layouts}
+
+在 `kubejs/client_scripts/` 里订阅 `MMCREvents.client`。两个[脚本重载](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/src/main/java/cn/howxu/mmcr/compat/kubejs/RecipeInformationEventJS.java)分别是 `setCategoryForRecipePool(String poolId, String size)` 和 `setCategoryForRecipePool(Identifier poolId, String size)`，均返回 `void`。第一个参数取配方 JSON 的 `recipe_pool`，不是单条配方 ID。这个设置只改 JEI 显示。
+
+```javascript
+MMCREvents.client(event => {
+    event.setCategoryForRecipePool("mmcr_kubejs:kubejs_cracker", "small")
+    event.setCategoryForRecipePool("mmcr_kubejs:kubejs_purpur_furnace", "medium")
+    event.setCategoryForRecipePool("mmcr_kubejs:kubejs_blast_furnace", "big")
+})
+```
+
+`small`、`medium` 是固定布局，`big` 随 GUI 缩放调整。尺寸字符串不区分大小写，但不能带首尾空格；无效的尺寸或非法的字符串 ID 会抛出 `IllegalArgumentException`。未加载 JEI 时忽略调用，不解析参数。
+
+在没有任何注册的情况下，将采用客户端配置 `jei.recipe_layout`（默认 `MEDIUM`）。同一池重复赋值时最后一次生效，Java 与脚本之间没有固定的覆盖优先级。见[上游客户端脚本](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/example/client_scripts/JEI_Recipe_Layouts.js)与 [Java 布局事件](JavaAPI#jei-recipe-layouts)。
 
 ## 2. 启动期回调
 
@@ -4377,7 +4391,7 @@ helper 的 Mekanism 方向工厂完整名称为 `anyOfChemicalInput()` / `anyOfC
 - 在 `ScriptType.SERVER` 脚本加载后调用 `MMCREvents.postServer()` 并通过 `Plugin.completeServerReload(...)` 提交事务；
 - 在 `ScriptType.STARTUP` 脚本加载后调用 `MMCREvents.postStartup()` 并调用 `StartupContentRegistration.completeKubeJSStartupIfReady()`。
 
-客户端加载前记录错误数，加载后发布配方信息事件；仅在 JEI 可用且错误数未增加时替换该轮客户端说明。`startupScriptsLoaded() → boolean` 是 Java 侧状态查询，不是重新打开启动窗口的入口。
+客户端加载前记录错误数，加载后发布配方信息事件；仅在 JEI 可用且错误数未增加时才用本轮声明替换旧的脚本配方说明和布局，失败时保留上次的声明。
 
 脚本不需要直接引用 `Plugin`。
 

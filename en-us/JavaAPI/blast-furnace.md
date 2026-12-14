@@ -144,6 +144,17 @@ public static void register(RegisterMachineRecipesEvent event) {
 
 `Recipes.recipe(...)` accepts a recipe ID, `recipePool(...)` determines its pool, and `build()` returns `RecipeSpec`. Do not use `event.recipes().containsKey(BLAST_FURNACE)` to check whether a machine already has recipes: one pool can contain multiple recipes, so duplicate checks must target the complete recipe ID.
 
+## How Weather Changes the Output
+
+In addition to the two metal recipes above, the [upstream environment example](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/org/nibelungorum/builtin/ENVIRONMENT_RECIPES.java) registers two more recipes in the same `mmcr:blast_furnace` pool. Both consume 1 dirt, take 100 ticks, and require the controller to be in the Overworld.
+
+| Recipe ID | Additional conditions at startup | Output |
+| --- | --- | --- |
+| `mmcr:environment/dry_dirt` | Clear weather, 00:00–12:00, Y ≥ 64, outside deserts and biomes tagged `#minecraft:is_ocean` | 1 coarse dirt |
+| `mmcr:environment/wet_dirt` | Rain or thunder, 09:00–12:00 or 14:00–15:00, any biome or elevation | 1 mud |
+
+Try placing the controller at Y = 64 in the Overworld plains and setting the time to tick 4000 (10:00). Feed it dirt in clear weather to make coarse dirt. Wait for that batch to finish, then feed it dirt again in the rain to make mud. A change in weather cannot switch a batch already making coarse dirt to the mud recipe. See [environment requirements](../API/JavaAPI#environment-requirements) for the syntax.
+
 ## JEI Workstations
 
 The blast furnace also demonstrates two differently directed workstation associations:
@@ -184,6 +195,6 @@ Machine definitions also have a startup event-subscription extension point; this
 
 - Machine properties use [Machines / MachineDraft](../API/JavaAPI#machinedraft), producing `MachineSpec`.
 - Patterns and requirements use [Structures / StructureDraft](../API/JavaAPI#structuredraft-and-structurespec), producing `StructureSpec`.
-- The two processing rules use [Recipes / RecipeDraft](../API/JavaAPI#recipedraft), producing `RecipeSpec`.
+- Both the metal and environment recipes use [Recipes / RecipeDraft](../API/JavaAPI#recipedraft), producing `RecipeSpec`.
 - Port conditions use `BlockConditions`, tier requirements use `PortTierLimits`, and factory configuration uses `FactoryOptions`.
 - JEI workstation associations are independent of machine recipe registration.

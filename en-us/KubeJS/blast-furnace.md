@@ -213,6 +213,12 @@ Field meanings:
 
 Other top-level fields include `outputs` / `modifiers` (empty arrays by default), `priority` (default 0), `max_threads` (a legacy field you can omit; both script and datapack recipes have a quota of one factory lane), `cancelIfPerTickFails` (default false), `allow_partial_outputs` (default false), and `required_host_ids` (an empty set by default). `tick_time` must be an integer of at least 1. The parser rejects the legacy top-level fields `machine`, `inputs`, `fluid_outputs`, `energy_per_tick`, `machine_outputs`, and `level_requirements`. Item counts and fluid amounts are ultimately constrained by the `int` limit on stack quantities, while `fe_per_tick` is a `long`.
 
+## Adding Environment Conditions to the Blast Furnace
+
+The [environment requirements example](../API/KubeJS#environment-requirements) uses this tutorial's `mmcr_kubejs:kubejs_blast_furnace` pool. Place the controller at Y ≥ 64 in the Overworld plains. In clear weather at 10:00 (tick 4000), feed it 1 dirt to get 1 coarse dirt after 100 ticks.
+
+The upstream [startup script](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/example/startup_scripts/environment/Environment_Machine.js) and [recipe script](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/example/server_scripts/recipe/environment/Environment_Machine.js) use two separate pools: `mmcr_kubejs:environment_1` for clear weather and `mmcr_kubejs:environment_2` for rain or thunder. Copying the recipes as written won't add them to this blast furnace. To try both here, set `recipe_pool` on both recipes to `mmcr_kubejs:kubejs_blast_furnace`.
+
 ## API Calls and Source Code
 
 | Call | Actual Signature / Responsibility |

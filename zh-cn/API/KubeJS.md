@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。客户端事件可注册 JEI 配方说明，也可按配方池选择页面布局。
 
@@ -1510,6 +1510,20 @@ const requirement = api.levelRequirement("example:coil", "example:coil_iron")
 ```javascript
 const requirement = api.stageRequirement(2)
 ```
+
+##### 环境需求工厂
+
+用 `const api = MMCR.getAPI()` 取得 [`KubeJSApi`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)。这些方法只构造需求，不会把它加进配方。把返回值传给 `.addRequirement(...)`，或直接在配方上调用[同名快捷方法](#environment-requirements)。
+
+| 方法 | 返回类型 |
+| --- | --- |
+| `dimensionRequirement(Object values)` / `dimensionRequirement(Object values, boolean blacklist)` | `DimensionRequirement` |
+| `biomeRequirement(Object values)` / `biomeRequirement(Object values, boolean blacklist)` | `BiomeRequirement` |
+| `positionRequirement(Map<String, String> axes)` | `PositionRequirement` |
+| `weatherRequirement(Object values)` / `weatherRequirement(Object values, boolean blacklist)` | `WeatherRequirement` |
+| `timeRequirement(Object intervals)` | `TimeRequirement` |
+
+`values` 和 `intervals` 接受单个字符串或非空字符串数组；`axes` 只接受 `x`、`y`、`z` 键，例如 `{ y: "[64,)" }`。省略 `blacklist` 时为 `false`。
 
 ##### `levelSlot(String typeId) → LevelSlot`
 
@@ -3304,9 +3318,57 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 
 两者的方法名并不完全相同。schema 有 `chemicalInputChance` 与 `smartInterfaceInputRange`；编程式构建器使用 `chemicalInput(..., consumeChance)` 与三参数 `smartInterfaceInput`。不要把 `MachineRecipeBuilderJS` 与 Java 底层 `api.recipe.MachineRecipeBuilder` 或附属 Mod 的 `publicapi.recipe.RecipeDraft` 混用。
 
+### 环境需求 {#environment-requirements}
+
+维度、群系、坐标、天气和时间决定配方能否启动。多条需求必须同时满足；它们不消耗资源，不占用输入端口，也不计入配方排序的输入条目数。已扣料的批次不会因为天气或时间变化而中断，下一批重新检查。
+
+编程式 `MachineRecipeBuilderJS` 和 `event.custom(...)` 返回的 MMCR 配方对象都实现了 [`EnvironmentRecipeJS`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/EnvironmentRecipeJS.java)。在配方上调用以下方法会**追加**一条需求并返回当前对象。也可以先用 `MMCR.getAPI()` 创建需求，再用 `.addRequirement(requirement)` 追加；`.requirements([...])` 则会**替换**原有需求列表，小心覆盖已有的物品输入和输出。
+
+```javascript
+ServerEvents.recipes(event => {
+    const api = MMCR.getAPI()
+    event.custom({
+        type: 'mmcr:machine_recipe',
+        recipe_pool: 'mmcr_kubejs:kubejs_blast_furnace',
+        tick_time: 100,
+        requirements: [
+            { type: 'minecraft:item', io: 'input', item: 'minecraft:dirt', count: 1 },
+            { type: 'minecraft:item', io: 'output', stack: { id: 'minecraft:coarse_dirt', count: 1 } }
+        ]
+    })
+    .dimensionRequirement('minecraft:overworld')
+    .biomeRequirement(['minecraft:desert', '#minecraft:is_ocean'], true)
+    .positionRequirement({ y: '[64,)' })
+    .addRequirement(api.weatherRequirement('clear'))
+    .timeRequirement(['[18000,24000]', '[0,6000]'])
+    .id('example:dry_dirt')
+})
+```
+
+上例的天气条件也可以直接写成 `.weatherRequirement('clear')`。若直接写数据包 JSON 或 `event.custom` 的 `requirements` 数组，把下面五项追加到原有物品条目后即可，**不用再调用快捷方法**。类型命名空间是 `minecraft`；`io` 默认且只能是 `input`。JSON 中的列表字段即使只有一个值也要写成数组。
+
+```json
+[
+  { "type": "minecraft:dimension", "dimensions": ["minecraft:overworld"] },
+  { "type": "minecraft:biome", "biomes": ["minecraft:desert", "#minecraft:is_ocean"], "blacklist": true },
+  { "type": "minecraft:position", "y": "[64,)" },
+  { "type": "minecraft:weather", "weather": ["clear"] },
+  { "type": "minecraft:time", "time": ["[18000,24000]", "[0,6000]"] }
+]
+```
+
+- **维度与群系**：检查控制器所在维度和控制器方块处的群系，不看输入仓或玩家的位置。群系 ID 和 `#` 标签可混用。维度、群系、天气在同一条需求内任选其一，`blacklist: true` 则排除整组。上例既排除沙漠，也排除海洋标签下的群系。
+- **坐标**：各轴同时生效，至少限制一轴。方括号包含端点，圆括号不包含，留空的一端不限。`[64,)` 表示 ≥ 64，`[-64,0)` 表示 −64 至 −1。`(0,1)` 不含整数，单独写 `(,)` 也没有实际限制，均无效。
+- **天气**：`clear`、`rain`、`thunder` 互斥。接受雨天和雷暴要写 `.weatherRequirement(['rain', 'thunder'])`。不支持天气的维度直接通过天气检查，即使启用了黑名单；若只允许主世界，另加维度需求。
+- **时间**：所有维度都按主世界时钟判断，一天 24000 tick。每段必须是闭区间 `[开始,结束]`，开始为 0–23999，结束为 1–24000，开始不能晚于结束。多段取并集。tick 0 是 06:00，18000 是午夜，结束值 24000 包含下一轮的 tick 0。要表示 00:00–12:00，按上例拆成两段，不能写 `[18000,6000]`。
+
+坐标和时间均不接受 `blacklist` 字段，即使写 `false` 也会被拒绝。JEI 将环境条件显示为[说明行](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/jei/recipe/EnvironmentRecipeLine.java)，不占原料槽。把鼠标移到维度、群系或天气行上，按住 Shift 可查看允许的值。
+
+参考：[数据包解码测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/test/java/cn/howxu/mmcr/api/recipe/MachineRecipeJsonTest.java)、[脚本追加与替换示例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/gametest/kubejs/server_scripts/environment_requirements.js)、[坐标区间](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/api/recipe/requirement/CoordinateRange.java)、[时间区间](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/api/recipe/requirement/TimeRequirement.java)、[Java 公共 API](JavaAPI#environment-requirements)。
+
 ### `MachineRecipeBuilderJS`
 
-源码：[MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5912f92f611da4a94d85f26644a3f9b99e534d27/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java)。该类不继承 `BuilderBase`，没有机器注册构建器的 `register()`；`MMCRServerEventJS` 也没有 `createRecipe` 方法。
+源码：[MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java)。该类不继承 `BuilderBase`，没有机器注册构建器的 `register()`；`MMCRServerEventJS` 也没有 `createRecipe` 方法。
 
 #### 创建、字段与默认值
 
@@ -3335,11 +3397,12 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 | `outputs(List<ItemStack>)` / `addOutput(ItemStack, float chance)` | 前者清空物品输出、概率和暂存的组件输出，每项概率设为 1；后者追加栈及概率。 |
 | `fluidOutputs(List<FluidStack>)` | 替换流体输出列表，每项最终输出概率为 1；没有 `fluidOutput(...)` 快捷方法，使用 `api.fluidStack`。 |
 | `requirements(List<MachineRequirement>)` | 替换显式需求列表，不清空自定义输出列表。 |
-| `addRequirement(RecipeIoDeclaration)` | 追加底层需求；`CustomRecipeIo` 经底层 builder 解码到需求或自定义输出，其他实现被拒绝。 |
+| `addRequirement(MachineRequirement)` | 直接追加一条需求，包括[环境需求](#environment-requirements)，返回当前构建器。 |
+| `addRequirement(RecipeIoDeclaration)` | 传入 `MachineRequirement` 时转给上面的重载；`CustomRecipeIo` 经底层 builder 解码到需求或自定义输出，其他实现被拒绝。 |
 | `custom(String typeId, RecipeModifier.IOType io, JsonElement payload)` | 构造 `CustomRecipeIo` 并交给 `addRequirement`；类型与 codec 必须匹配。 |
 | `conditions(List<MachineModifier>)` | 替换条件，通过 `MachineModifier.recipeModifiers` 转为配方修饰符；只保留 duration、energy、chemical、heat、output 数值目标，机器调度目标和布尔并行项会被忽略。 |
 
-配方 `priority` 与等级 `priority` 的方向相反。同配方优先级时，先尝试输入需求条目数较多的配方，再按配方 ID 升序排列；这里比较的是输入需求条目数，不计等级和阶段需求，也不是物品数量。优先级只决定候选顺序，配方仍须满足等级、输入、输出空间等执行条件。
+配方 `priority` 与等级 `priority` 的方向相反。同配方优先级时，先尝试输入需求条目数较多的配方，再按配方 ID 升序排列；这里比较的是输入需求条目数，不计等级、阶段和环境需求，也不是物品数量。优先级只决定候选顺序，配方仍须满足等级、输入、输出空间等执行条件。
 
 源码：[配方候选排序与最低等级检查](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/80fd9220075a26a4bb77386a31b83fccc9ec7c3f/src/main/java/cn/howxu/mmcr/api/recipe/RecipeSearchTask.java)。
 
@@ -3494,13 +3557,13 @@ MMCREvents.server(event => {
 | `lightningOutput(tierId, amount)` | `(String, long)` | 追加必定产出的闪电输出到 `outputs`。 |
 | `lightningOutputChance(tierId, amount, chance)` | `(String, long, float)` | 追加概率闪电输出到 `outputs`，概率按闪电规则归一化。 |
 
-源码：[MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/fbb3198c/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java)。以上是额外注册的全部 17 个 schema 函数。化学品与闪电数量的组件约束为正 `long`；温度和热量使用非负 `double` 组件，payload 继续校验有限值。不要据编程式构建器推导 schema 存在 `itemOutputWithComponents`、`requiresStage`、`requiredHosts`、三参数 `chemicalInput` 或三参数 `lightningOutput`，源码未注册这些函数。
+源码：[MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java)。以上是显式注册的 17 个 schema 函数。[环境需求快捷方法](#environment-requirements)由配方对象实现，不在这张函数表中。化学品与闪电数量的组件约束为正 `long`；温度和热量使用非负 `double` 组件，payload 继续校验有限值。不要据编程式构建器推导 schema 存在 `itemOutputWithComponents`、`requiresStage`、`requiredHosts`、三参数 `chemicalInput` 或三参数 `lightningOutput`，源码未注册这些函数。
 
 数据驱动配方 JSON 的顶层字段 `priority` 默认 `0`，同样是**数值越小越先尝试**，不是数字大优先。该字段没有对应的 schema 键或额外注册的 `priority(...)` 函数；需要设置时可在 `event.custom({...})` 的配方 JSON 中写入 `priority`。不要把编程式构建器的 `.priority(int)` 当成 schema 方法。
 
-schema 的必需键是 `recipe_pool`、`tick_time`、`requirements`；`outputs` 和 `modifiers` 默认空列表。`tick_time` 的 schema 组件允许非负整数，但合法机器配方仍受 MMCR 的执行/解码校验约束，示例使用正耗时。附加函数修改 `cx.recipe().json` 后调用 `save()`；它们操作的是 `KubeRecipe`，不是编程式 builder。
+schema 的必需键是 `recipe_pool`、`tick_time`、`requirements`；`outputs` 和 `modifiers` 默认空列表。`tick_time` 的 schema 组件允许非负整数，但合法机器配方仍受 MMCR 的执行/解码校验约束，示例使用正耗时。附加函数操作的是 `KubeRecipe`，不是编程式 builder。追加需求时优先更新 `requirements` 组件，避免序列化时覆盖刚追加的条目。
 
-此外 KubeJS 为未调用 `noFunctions()` 的键自动生成设置函数，可用的包括：`tickTime(int)`、`requirements(List<JsonElement>)`、`outputs(List<JsonElement>)`、`modifiers(List<JsonElement>)`、`maxThreads(int)`、`parallelized(boolean)`、`cancelIfPerTickFails(boolean)`。`recipe_pool` 调用了 `noFunctions()`，所以没有由此键生成的 `recipePool` 设置函数。这里的列表参数仍是 JSON，而不是 Java IO 对象。
+此外 KubeJS 为未调用 `noFunctions()` 的键自动生成设置函数，可用的包括：`tickTime(int)`、`requirements(List<JsonElement>)`、`outputs(List<JsonElement>)`、`modifiers(List<JsonElement>)`、`maxThreads(int)`、`parallelized(boolean)`、`cancelIfPerTickFails(boolean)`。`recipe_pool` 调用了 `noFunctions()`，所以没有由此键生成的 `recipePool` 设置函数。`requirements([...])` 除了 JSON 条目，也接受 `api` 工厂返回的 `MachineRequirement`，由组件编码成 JSON。
 
 从 `84c9a16f6` 起，脚本新建的配方不用再写 `maxThreads`：schema 链上的 `.maxThreads(4)` 会把值限制为 1，`event.custom({ ..., max_threads: 4 })` 也只会声明 1 条工厂线程。
 

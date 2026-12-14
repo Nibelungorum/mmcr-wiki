@@ -143,6 +143,17 @@ public static void register(RegisterMachineRecipesEvent event) {
 
 `Recipes.recipe(...)` 接受配方 ID，`recipePool(...)` 决定配方所属池，`build()` 返回 `RecipeSpec`。不能用 `event.recipes().containsKey(BLAST_FURNACE)` 判断机器是否已有配方：一个池可以有多条配方，重复检查应针对完整配方 ID。
 
+## 天气不同，产物不同
+
+除了上面的两条金属配方，[上游环境示例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/org/nibelungorum/builtin/ENVIRONMENT_RECIPES.java)还向同一个 `mmcr:blast_furnace` 池注册了两条配方。每条消耗 1 个泥土，耗时 100 tick，都要求控制器在主世界。
+
+| 配方 ID | 额外启动条件 | 输出 |
+| --- | --- | --- |
+| `mmcr:environment/dry_dirt` | 晴天，00:00–12:00，Y ≥ 64，群系既不是沙漠也不属于 `#minecraft:is_ocean` | 1 个砂土 |
+| `mmcr:environment/wet_dirt` | 雨天或雷暴，09:00–12:00 或 14:00–15:00，不限群系和高度 | 1 个泥巴 |
+
+例如在主世界平原把控制器放在 Y = 64，时间设为 tick 4000（10:00）。投入泥土，晴天会选中砂土配方；等这一批完成，再在雨天投料，就会选中泥巴配方。天气改变不会把已经开始的砂土配方改成泥巴配方。写法见[环境需求](../API/JavaAPI#environment-requirements)。
+
 ## JEI 工作站
 
 高炉还演示两种方向不同的工作站关联：
@@ -183,6 +194,6 @@ public static void registerWorkstations(RegisterJeiWorkstationsEvent event) {
 
 - 机器属性走 [Machines / MachineDraft](../API/JavaAPI#machinedraft)，结果是 `MachineSpec`。
 - 模式与要求走 [Structures / StructureDraft](../API/JavaAPI#structuredraft)，结果是 `StructureSpec`。
-- 两条加工规则走 [Recipes / RecipeDraft](../API/JavaAPI#recipedraft)，结果是 `RecipeSpec`。
+- 金属配方和环境配方都走 [Recipes / RecipeDraft](../API/JavaAPI#recipedraft)，结果是 `RecipeSpec`。
 - 接口条件使用 `BlockConditions`，等级要求使用 `PortTierLimits`，工厂配置使用 `FactoryOptions`。
 - JEI 工作站关联独立于机器配方注册。

@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties)。
 
 ## 包路径与边界
 
@@ -931,6 +931,18 @@ RecipeDraft outputChance(ItemStack stack, float chance);
 RecipeDraft outputChance(ItemStack stack, float chance, ComponentConstraints components);
 RecipeDraft levelRequirement(Identifier typeId, Identifier levelId);
 RecipeDraft stageRequirement(int minStage);
+default RecipeDraft dimensionRequirement(Identifier id);
+default RecipeDraft dimensionRequirement(ResourceKey<Level> key);
+default RecipeDraft dimensionRequirement(Consumer<DimensionRequirementSpec.Builder> configure);
+default RecipeDraft biomeRequirement(Identifier id);
+default RecipeDraft biomeRequirement(ResourceKey<Biome> key);
+default RecipeDraft biomeRequirement(TagKey<Biome> tag);
+default RecipeDraft biomeRequirement(Consumer<BiomeRequirementSpec.Builder> configure);
+default RecipeDraft positionRequirement(String x, String y, String z);
+default RecipeDraft positionRequirement(Consumer<PositionRequirementSpec.Builder> configure);
+default RecipeDraft weatherRequirement(WeatherType... values);
+default RecipeDraft weatherRequirement(Consumer<WeatherRequirementSpec.Builder> configure);
+default RecipeDraft timeRequirement(String... intervals);
 RecipeDraft requiredHost(Identifier id);
 RecipeDraft modifier(Identifier id);
 RecipeDraft requirement(RequirementSpec value);
@@ -952,7 +964,7 @@ RecipeSpec build();
 
 从 `cff82b0d5` 起，数据包配方也忽略 `max_threads`，同一配方 ID 的工厂线程配额为 1。底层集成直接构造的 `MachineRecipe` 仍可有自己的配额，存储和网络同步会保留它。见[数据包与存储使用的两种 codec](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/cff82b0d548a2622346e810af17554f78c8bf922/src/main/java/cn/howxu/mmcr/api/recipe/MachineRecipe.java)。
 
-`priority(int)` 控制配方搜索顺序，**数值越小，越先尝试**：`0` 先于 `1`，`1` 先于 `2`。同优先级时先尝试输入需求条目数较多的配方，再按配方 ID 升序排列；这里比较的是输入需求条目数，不计等级和阶段需求，也不是物品数量。优先级只决定候选顺序，配方仍须满足等级、输入、输出空间等执行条件，不保证优先级最高的候选一定能运行。
+`priority(int)` 控制配方搜索顺序，**数值越小，越先尝试**：`0` 先于 `1`，`1` 先于 `2`。同优先级时先尝试输入需求条目数较多的配方，再按配方 ID 升序排列。优先级只决定候选顺序，配方仍须满足等级、输入、输出空间等执行条件，不保证优先级最高的候选一定能运行。
 
 源码：[候选排序与最低等级检查](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/80fd9220075a26a4bb77386a31b83fccc9ec7c3f/src/main/java/cn/howxu/mmcr/api/recipe/RecipeSearchTask.java)。
 
@@ -1159,6 +1171,41 @@ float maxValue();
 
 需求接口不是外部直接实现的扩展点；自定义需求使用下文 `RequirementExtension` 注册，取得库生成的 `RequirementKind`，再调用 `Requirements.extension`。
 
+### 环境需求 {#environment-requirements}
+
+维度、群系、坐标、天气和时间决定配方**能否启动**。不同需求必须同时满足。它们的方向是 `INPUT`，但不消耗资源、不需要端口，也不增加同优先级配方的输入条目计数。已扣料的批次不会因天气或时间变化而中断；下一批重新判断。`beforeStart` 新增的环境需求也必须在扣料前通过检查。
+
+[`RecipeDraft`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/publicapi/recipe/RecipeDraft.java) 的 `xxxRequirement(...)` 直接追加条件；[`Requirements`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/publicapi/recipe/requirement/Requirements.java) 的静态工厂返回可复用的只读 `RequirementSpec`，用 `.requirement(spec)` 追加。下列类型都在 `cn.howxu.mmcr.publicapi.recipe.requirement` 包中。
+
+| 工厂与返回类型 | 如何设置 | 读取条件 |
+| --- | --- | --- |
+| `dimension` → `DimensionRequirementSpec` | `dimension(Identifier)` 或 `dimension(ResourceKey<Level>)` 可重复调用 | `dimensions()` 返回 `List<Identifier>` |
+| `biome` → `BiomeRequirementSpec` | `biome(Identifier)` / `biome(ResourceKey<Biome>)` 与 `tag(Identifier)` / `tag(TagKey<Biome>)` 可混用 | `biomes()`、`biomeTags()` 各返回 `List<Identifier>`；后者不是端口的 `tags()` |
+| `position` → `PositionRequirementSpec` | Builder 的 `x(String)`、`y(String)`、`z(String)` 分别限制控制器方块坐标；三参数重载可用 `null` 跳过某轴 | `x()`、`y()`、`z()` 各返回 `Optional<String>` |
+| `weather` → `WeatherRequirementSpec` | `WeatherType` 取 `CLEAR`、`RAIN`、`THUNDER`；Builder 可重复调用 `weather(WeatherType)` | `weather()` 返回 `List<WeatherType>` |
+| `time` → `TimeRequirementSpec` | 传入一个或多个主世界时钟区间 | `time()` 返回原始区间 `List<String>` |
+
+维度、群系、天气各自的 Builder 至少要选一项。同一条需求内任选其一，调用 Builder 的 `blacklist()` 则排除整个集合，返回的 Spec 用 `boolean blacklist()` 读取。比如下例一次传入两种天气表示雨天**或**雷暴；分两次追加则要求两种天气同时成立。在不支持天气的维度中，天气检查直接通过，包括黑名单。要限定主世界，需另加维度条件。
+
+```java
+WeatherRequirementSpec wet = Requirements.weather(WeatherType.RAIN, WeatherType.THUNDER);
+RecipeSpec recipe = Recipes.recipe(Identifier.parse("example:wet_dirt"))
+        .recipePool(Identifier.parse("mmcr:blast_furnace"))
+        .duration(100)
+        .inputItem(Items.DIRT, 1)
+        .outputItem(Items.MUD, 1)
+        .dimensionRequirement(Level.OVERWORLD)
+        .biomeRequirement(b -> b.biome(Biomes.DESERT).tag(BiomeTags.IS_OCEAN).blacklist())
+        .positionRequirement(p -> p.y("[64,)"))
+        .requirement(wet)
+        .timeRequirement("[18000,24000]", "[0,6000]")
+        .build();
+```
+
+上例要求控制器位于主世界，避开沙漠和海洋标签中的群系，Y ≥ 64，天气为雨或雷暴，时间为 00:00–12:00。坐标区间可开可闭，至少限制一轴；时间只接受闭区间。主世界时钟在 06:00 归零，所以这里要拆成两段。完整区间规则与 JSON 字段见 [KubeJS 环境需求](KubeJS#environment-requirements)。
+
+源码：[控制器环境取值](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/api/recipe/requirement/EnvironmentSnapshot.java)、[启动与重启测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/test/java/cn/howxu/mmcr/internal/async/AsyncFactoryExecutionTest.java)、[公共 API 编译示例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/apiUsage/java/example/addon/TypedFixture.java)。
+
 ### `Requirements`
 
 完整静态工厂签名如下：
@@ -1198,13 +1245,25 @@ public static LevelRequirementSpec level(Identifier typeId, Identifier levelId);
 public static LevelRequirementSpec level(IoDirection io, Identifier typeId, Identifier levelId);
 public static StageRequirementSpec stage(int minStage);
 public static StageRequirementSpec stage(IoDirection io, int minStage);
+public static DimensionRequirementSpec dimension(Identifier id);
+public static DimensionRequirementSpec dimension(ResourceKey<Level> key);
+public static DimensionRequirementSpec dimension(Consumer<DimensionRequirementSpec.Builder> configure);
+public static BiomeRequirementSpec biome(Identifier id);
+public static BiomeRequirementSpec biome(ResourceKey<Biome> key);
+public static BiomeRequirementSpec biome(TagKey<Biome> tag);
+public static BiomeRequirementSpec biome(Consumer<BiomeRequirementSpec.Builder> configure);
+public static PositionRequirementSpec position(String x, String y, String z);
+public static PositionRequirementSpec position(Consumer<PositionRequirementSpec.Builder> configure);
+public static WeatherRequirementSpec weather(WeatherType... values);
+public static WeatherRequirementSpec weather(Consumer<WeatherRequirementSpec.Builder> configure);
+public static TimeRequirementSpec time(String... intervals);
 public static SmartInterfaceRequirementSpec smartInterface(IoDirection io, String type, float min, float max);
 public static SmartInterfaceRequirementSpec smartInput(String type, float value);
 public static SmartInterfaceRequirementSpec smartInput(String type, float min, float max);
 public static SmartInterfaceRequirementSpec smartOutput(String type, float value);
 ```
 
-优先用 `itemInput`/`itemOutput`、`fluidInput`/`fluidOutput` 避免混用流向和堆栈字段。省略方向的 `energy`、`level`、`stage` 是输入方向；等级/阶段是逻辑校验，不消耗一个物理资源槽。`Requirements.level(typeId, levelId)` 指定同类型的最低等级，运行时要求 `实际 priority >= 所需 priority`，数值越大表示等级越高，不是等级 ID 相等匹配。阶段范围为 1–64。`smartInput(type, value)` 表示精确值，范围重载表示区间；`smartOutput` 声明输出值。
+优先用 `itemInput`/`itemOutput`、`fluidInput`/`fluidOutput` 避免混用流向和堆栈字段。省略方向的 `energy`、`level`、`stage` 是输入方向；等级/阶段是逻辑校验，不消耗一个物理资源槽。`Requirements.level(typeId, levelId)` 指定同类型的最低等级，运行时要求 `实际 priority >= 所需 priority`，数值越大表示等级越高，不是等级 ID 相等匹配。JEI 的 `BIG` 布局用只读槽展示[符合最低等级的候选物品](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/jei/recipe/LevelRecipeLine.java)，`SMALL`、`MEDIUM` 布局则把鼠标移到等级文字上查看；这些物品不是配方消耗品。阶段范围为 1–64。`smartInput(type, value)` 表示精确值，范围重载表示区间；`smartOutput` 声明输出值。
 
 示例：
 
@@ -1670,7 +1729,7 @@ List<RequirementSpec> requirements();
 List<OutputView> outputs();
 ```
 
-`RecipeView.priority()` 返回配方搜索优先级，数值越小越先尝试；同优先级时先比较输入需求条目数（不计等级和阶段需求，多者优先），再按配方 ID 升序排列。
+`RecipeView.priority()` 返回配方搜索优先级，数值越小越先尝试；同优先级时先比较输入需求条目数（不计等级、阶段和环境需求，多者优先），再按配方 ID 升序排列。
 
 `runtimeRequirements` 和 `runtimeMachineOutputs` 生成应用修饰后的执行值；不要将其与原始声明列表混淆。`RecipeExecutionView` 来自启动上下文快照，包含本次回调调整结果。
 

@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`35abcd1e4`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/35abcd1e403de23405c337444be62bdc275e3886/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. The client event lets you add JEI recipe descriptions and choose a page layout for each recipe pool.
 
@@ -1510,6 +1510,20 @@ const requirement = api.levelRequirement("example:coil", "example:coil_iron")
 ```javascript
 const requirement = api.stageRequirement(2)
 ```
+
+##### Environment requirement factories
+
+Use `const api = MMCR.getAPI()` to access [`KubeJSApi`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java). These methods create requirements without adding them to a recipe. Pass the result to `.addRequirement(...)`, or call the [shortcut of the same name](#environment-requirements) directly on the recipe.
+
+| Method | Return type |
+| --- | --- |
+| `dimensionRequirement(Object values)` / `dimensionRequirement(Object values, boolean blacklist)` | `DimensionRequirement` |
+| `biomeRequirement(Object values)` / `biomeRequirement(Object values, boolean blacklist)` | `BiomeRequirement` |
+| `positionRequirement(Map<String, String> axes)` | `PositionRequirement` |
+| `weatherRequirement(Object values)` / `weatherRequirement(Object values, boolean blacklist)` | `WeatherRequirement` |
+| `timeRequirement(Object intervals)` | `TimeRequirement` |
+
+`values` and `intervals` accept a single string or a nonempty array of strings. The only valid keys in `axes` are `x`, `y`, and `z`, as in `{ y: "[64,)" }`. The `blacklist` argument defaults to `false`.
 
 ##### `levelSlot(String typeId) → LevelSlot`
 
@@ -3304,9 +3318,57 @@ stage.pattern("X").set("X", "minecraft:iron_block").controller("X")
 
 Their method names are not identical. The schema provides `chemicalInputChance` and `smartInterfaceInputRange`; the programmatic builder uses `chemicalInput(..., consumeChance)` and the three-argument `smartInterfaceInput`. Do not mix up `MachineRecipeBuilderJS` with the underlying Java `api.recipe.MachineRecipeBuilder` or the add-on API's `publicapi.recipe.RecipeDraft`.
 
+### Environment requirements {#environment-requirements}
+
+Dimension, biome, position, weather, and time determine whether a recipe can start. All requirements must pass. They consume no resources, occupy no input ports, and do not count toward the number of input entries used to sort recipes. Once the machine has consumed the inputs, changes in weather or time do not interrupt the batch. The next batch checks the conditions again.
+
+Both the programmatic `MachineRecipeBuilderJS` and the MMCR recipe object returned by `event.custom(...)` implement [`EnvironmentRecipeJS`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/EnvironmentRecipeJS.java). Each shortcut **appends** one requirement and returns the same object. You can also create a requirement with `MMCR.getAPI()` and append it with `.addRequirement(requirement)`. By contrast, `.requirements([...])` **replaces** the entire requirements list, so it can overwrite existing item inputs and outputs.
+
+```javascript
+ServerEvents.recipes(event => {
+    const api = MMCR.getAPI()
+    event.custom({
+        type: 'mmcr:machine_recipe',
+        recipe_pool: 'mmcr_kubejs:kubejs_blast_furnace',
+        tick_time: 100,
+        requirements: [
+            { type: 'minecraft:item', io: 'input', item: 'minecraft:dirt', count: 1 },
+            { type: 'minecraft:item', io: 'output', stack: { id: 'minecraft:coarse_dirt', count: 1 } }
+        ]
+    })
+    .dimensionRequirement('minecraft:overworld')
+    .biomeRequirement(['minecraft:desert', '#minecraft:is_ocean'], true)
+    .positionRequirement({ y: '[64,)' })
+    .addRequirement(api.weatherRequirement('clear'))
+    .timeRequirement(['[18000,24000]', '[0,6000]'])
+    .id('example:dry_dirt')
+})
+```
+
+You can also write the weather check as `.weatherRequirement('clear')`. If you prefer datapack JSON or the `requirements` array in `event.custom`, append the following five entries after the item entries **instead of calling the shortcuts**. Use the `minecraft` namespace. The only valid `io` value is `input`, which is also the default. List fields in JSON must be arrays even when they contain just one value.
+
+```json
+[
+  { "type": "minecraft:dimension", "dimensions": ["minecraft:overworld"] },
+  { "type": "minecraft:biome", "biomes": ["minecraft:desert", "#minecraft:is_ocean"], "blacklist": true },
+  { "type": "minecraft:position", "y": "[64,)" },
+  { "type": "minecraft:weather", "weather": ["clear"] },
+  { "type": "minecraft:time", "time": ["[18000,24000]", "[0,6000]"] }
+]
+```
+
+- **Dimension and biome:** MMCR checks the dimension and biome at the controller block, not at the input bus or the player's position. You can mix biome IDs and `#` tags. A single dimension, biome, or weather requirement matches any listed value. Set `blacklist: true` to exclude the whole set. The example excludes both deserts and all biomes tagged as oceans.
+- **Position:** Constrain at least one axis. Every specified axis must match. Square brackets include an endpoint, parentheses exclude it, and a blank endpoint leaves that side unbounded. For example, `[64,)` means 64 or higher, and `[-64,0)` covers −64 through −1. The range `(0,1)` contains no integers, and `(,)` alone imposes no limit. Neither is valid on its own.
+- **Weather:** `clear`, `rain`, and `thunder` are mutually exclusive. Use `.weatherRequirement(['rain', 'thunder'])` to allow both rain and thunderstorms. Dimensions without weather always pass this check, even with a blacklist. Add a dimension requirement to restrict the recipe to the Overworld.
+- **Time:** All dimensions use the Overworld clock, with 24,000 ticks per day. Each interval must be closed: `[start,end]`. The start must be 0–23999, the end 1–24000, and the start cannot exceed the end. Any matching interval counts. Tick 0 is 06:00, tick 18000 is midnight, and an end of 24000 includes tick 0 of the next cycle. For 00:00–12:00, use the two intervals above, not `[18000,6000]`.
+
+Position and time reject the `blacklist` field even when it is `false`. JEI displays environment conditions as [information lines](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/jei/recipe/EnvironmentRecipeLine.java) rather than ingredient slots. Hold Shift while hovering over a dimension, biome, or weather line to see the allowed values.
+
+See the [datapack decoding tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/test/java/cn/howxu/mmcr/api/recipe/MachineRecipeJsonTest.java), [script examples for appending and replacing requirements](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/gametest/kubejs/server_scripts/environment_requirements.js), [coordinate ranges](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/api/recipe/requirement/CoordinateRange.java), [time intervals](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/api/recipe/requirement/TimeRequirement.java), and [Java public API](JavaAPI#environment-requirements).
+
 ### `MachineRecipeBuilderJS`
 
-Source: [MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5912f92f611da4a94d85f26644a3f9b99e534d27/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java). This class does not extend `BuilderBase` and has no `register()` method like the machine registration builder; `MMCRServerEventJS` also has no `createRecipe` method.
+Source: [MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java). This class does not extend `BuilderBase` and has no `register()` method like the machine registration builder; `MMCRServerEventJS` also has no `createRecipe` method.
 
 #### Construction, Fields, and Defaults
 
@@ -3335,11 +3397,12 @@ The single resource ID parameters of `id`, `recipePool`, `custom`, item/tag inpu
 | `outputs(List<ItemStack>)` / `addOutput(ItemStack, float chance)` | The former clears item outputs, chances, and pending component outputs, setting each chance to 1; the latter appends a stack and its chance. |
 | `fluidOutputs(List<FluidStack>)` | Replaces the fluid output list, with a final output chance of 1 for each entry; there is no `fluidOutput(...)` shortcut, so use `api.fluidStack`. |
 | `requirements(List<MachineRequirement>)` | Replaces the explicit requirement list without clearing custom outputs. |
-| `addRequirement(RecipeIoDeclaration)` | Appends an underlying requirement; the underlying builder decodes `CustomRecipeIo` into a requirement or custom output, and rejects other implementations. |
+| `addRequirement(MachineRequirement)` | Appends a requirement, including an [environment requirement](#environment-requirements), and returns the current builder. |
+| `addRequirement(RecipeIoDeclaration)` | For a `MachineRequirement`, delegates to the overload above. The underlying builder decodes `CustomRecipeIo` into a requirement or custom output, and rejects other implementations. |
 | `custom(String typeId, RecipeModifier.IOType io, JsonElement payload)` | Constructs a `CustomRecipeIo` and passes it to `addRequirement`; the type and codec must match. |
 | `conditions(List<MachineModifier>)` | Replaces conditions, converting them to recipe modifiers through `MachineModifier.recipeModifiers`; only numeric duration, energy, chemical, heat, and output targets are retained. Machine scheduling targets and boolean parallelization entries are ignored. |
 
-Recipe `priority` uses the opposite direction to level `priority`. At equal recipe priority, recipes with more input requirement entries are tried first, followed by recipe ID in ascending order. This counts input requirement entries, excluding level and stage requirements, not item quantities. Priority only determines candidate order; recipes must still satisfy level, input, output-space, and other execution conditions.
+Recipe `priority` uses the opposite direction to level `priority`. At equal recipe priority, recipes with more input requirement entries are tried first, followed by recipe ID in ascending order. This counts input requirement entries, excluding level, stage, and environment requirements, not item quantities. Priority only determines candidate order; recipes must still satisfy level, input, output-space, and other execution conditions.
 
 Source: [Recipe candidate ordering and minimum-level checks](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/80fd9220075a26a4bb77386a31b83fccc9ec7c3f/src/main/java/cn/howxu/mmcr/api/recipe/RecipeSearchTask.java).
 
@@ -3494,13 +3557,13 @@ The following additional functions are registered on the data-driven recipe `Rec
 | `lightningOutput(tierId, amount)` | `(String, long)` | Appends a guaranteed lightning output to `outputs`. |
 | `lightningOutputChance(tierId, amount, chance)` | `(String, long, float)` | Appends a chance-based lightning output to `outputs`, normalizing its chance using lightning rules. |
 
-Source: [MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/fbb3198c/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java). These are all 17 additionally registered schema functions. Chemical and lightning amounts are constrained to positive `long` values by their component; temperature and heat use nonnegative `double` components, with payload validation also checking that values are finite. Do not infer from the programmatic builder that the schema has `itemOutputWithComponents`, `requiresStage`, `requiredHosts`, three-argument `chemicalInput`, or three-argument `lightningOutput`; the source does not register these functions.
+Source: [MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java). The table lists all 17 explicitly registered schema functions. The recipe object implements the [environment shortcuts](#environment-requirements) directly, so they are not in this table. Chemical and lightning amounts are constrained to positive `long` values by their component; temperature and heat use nonnegative `double` components, with payload validation also checking that values are finite. Do not infer from the programmatic builder that the schema has `itemOutputWithComponents`, `requiresStage`, `requiredHosts`, three-argument `chemicalInput`, or three-argument `lightningOutput`; the source does not register these functions.
 
 The top-level `priority` field in data-driven recipe JSON defaults to `0` and likewise uses **smaller values first**, not larger values first. There is no corresponding schema key or additionally registered `priority(...)` function. To set it, include `priority` in the recipe JSON passed to `event.custom({...})`. Do not treat the programmatic builder's `.priority(int)` as a schema method.
 
-The schema's required keys are `recipe_pool`, `tick_time`, and `requirements`; `outputs` and `modifiers` default to empty lists. The schema component for `tick_time` permits nonnegative integers, but valid machine recipes are still subject to MMCR's execution/decoding validation, so the examples use positive durations. Additional functions modify `cx.recipe().json` and then call `save()`; they operate on a `KubeRecipe`, not the programmatic builder.
+The schema's required keys are `recipe_pool`, `tick_time`, and `requirements`; `outputs` and `modifiers` default to empty lists. The schema component for `tick_time` permits nonnegative integers, but valid machine recipes are still subject to MMCR's execution/decoding validation, so the examples use positive durations. Additional functions operate on a `KubeRecipe`, not the programmatic builder. When appending a requirement, MMCR updates the `requirements` component if present so serialization does not overwrite the new entry.
 
-KubeJS also automatically generates setters for keys that do not call `noFunctions()`. Available setters include `tickTime(int)`, `requirements(List<JsonElement>)`, `outputs(List<JsonElement>)`, `modifiers(List<JsonElement>)`, `maxThreads(int)`, `parallelized(boolean)`, and `cancelIfPerTickFails(boolean)`. Since `recipe_pool` calls `noFunctions()`, that key does not generate a `recipePool` setter. These list parameters are still JSON, not Java IO objects.
+KubeJS also automatically generates setters for keys that do not call `noFunctions()`. Available setters include `tickTime(int)`, `requirements(List<JsonElement>)`, `outputs(List<JsonElement>)`, `modifiers(List<JsonElement>)`, `maxThreads(int)`, `parallelized(boolean)`, and `cancelIfPerTickFails(boolean)`. Since `recipe_pool` calls `noFunctions()`, that key does not generate a `recipePool` setter. In addition to JSON entries, `requirements([...])` accepts `MachineRequirement` objects from the `api` factories. The component encodes them as JSON.
 
 Since `84c9a16f6`, you can omit `maxThreads` when creating a recipe in a script. The schema setter `.maxThreads(4)` clamps the value to 1, and `event.custom({ ..., max_threads: 4 })` likewise declares only one factory lane for the recipe.
 

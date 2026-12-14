@@ -213,6 +213,12 @@ KubeJS 的 `MachineRecipeSchema` 提供键与链式函数，最终由 `MachineRe
 
 其他顶层字段包括 `outputs` / `modifiers`（默认空数组）、`priority`（默认 0）、`max_threads`（旧字段，可省略；脚本和数据包配方的配额都是 1）、`cancelIfPerTickFails`（默认 false）、`allow_partial_outputs`（默认 false）与 `required_host_ids`（默认空集合）。`tick_time` 必须是至少 1 的整数。旧顶层字段 `machine`、`inputs`、`fluid_outputs`、`energy_per_tick`、`machine_outputs`、`level_requirements` 会被解析器拒绝。物品数量和流体量最终受栈数量的 `int` 上限约束，`fe_per_tick` 则是 `long`。
 
+## 给高炉添加环境条件
+
+[环境需求示例](../API/KubeJS#environment-requirements)直接使用本教程的 `mmcr_kubejs:kubejs_blast_furnace` 池。在主世界的平原把控制器放在 Y ≥ 64，晴天 10:00（tick 4000）投入 1 个泥土，100 tick 后得到 1 个砂土。
+
+注意，上游的[启动脚本](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/example/startup_scripts/environment/Environment_Machine.js)和[配方脚本](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/example/server_scripts/recipe/environment/Environment_Machine.js)另用了两个配方池：晴天配方放在 `mmcr_kubejs:environment_1`，雨天或雷暴配方放在 `mmcr_kubejs:environment_2`。直接复制这两条配方不会让本教程的高炉获得它们。若想在这台高炉里试两种天气，把两条配方的 `recipe_pool` 都改成 `mmcr_kubejs:kubejs_blast_furnace` 即可。
+
 ## API 调用与源码
 
 | 调用 | 实际签名 / 职责 |

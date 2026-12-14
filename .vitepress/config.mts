@@ -20,6 +20,9 @@ export default defineConfig({
       ...zh,
     },
   },
+  router: {
+    prefetchLinks: false,
+  },
   markdown: {
     lineNumbers: true,
   },

@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。客户端事件可注册 JEI 配方说明，也可按配方池选择页面布局。
 
@@ -545,7 +545,7 @@ MMCREvents.server(event => {
 | `tag` / `tagInput` | `tagId` |
 | `itemInput` / `itemInputRequirement` / `itemOutputRequirement` / `itemOutputRequirementWithComponents` | `itemId` |
 | `fluidInput` / `fluidStack` / `fluidInputRequirement` / `fluidOutputRequirement` | `fluidId` |
-| `chemicalInput` / `chemicalOutput` | `chemicalId`；含消耗概率的 `chemicalInput` 也支持。 |
+| `chemicalInput` / `chemicalOutput` | `chemicalId`；两参数与三参数版本均支持。 |
 | `chemicalTagInput` | `tagId`；两参数与三参数版本均支持。 |
 | `customRecipeIo` | `typeId` |
 | `modifierUse` | `modifierId` |
@@ -1187,32 +1187,54 @@ structure.portTierRequirements(api.chemicalInputTier("advanced"))
 
 #### 配方输入输出
 
-以下工厂创建 Java IO 声明，不会单独注册配方。需求与 `CustomRecipeIo` 可加入自定义 tick 的 `MachineIoPlan`，也可交给编程式 `MachineRecipeBuilderJS`；`MachineIngredient` 交给其 `inputs` / `addInput`。数据驱动 schema 接受 JSON，不能把这些 Java 对象直接当成 JSON 列表项。
+以下工厂创建 Java IO 声明，不会单独注册配方。需求与 `CustomRecipeIo` 可加入自定义 tick 的 `MachineIoPlan`，也可交给编程式 `MachineRecipeBuilderJS`；`MachineIngredient` 交给其 `inputs` / `addInput`。数据驱动配方的 `requirements([...])` 可将 `MachineRequirement` 编码成 JSON；`MachineIngredient` 和 `CustomRecipeIo` 不能直接当成需求列表项。
 
 门面的物品/流体数量（包括 `fluidStack` 和相应 Requirement 工厂）经 `MachineOutput.recipeStackAmount(long)`：**小于 1 立即拒绝，大于 `Integer.MAX_VALUE` 饱和到该上限**。`int` 重载委托到 `long` 重载。这不是 FE/t 或化学品 `long` 数量的通用限制，后两者使用各自模型与校验。
 
-##### `itemInput(String itemId, long count, float consumeChance) → MachineIngredient`
+以下 [`KubeJSApi` 工厂](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)中，省略 `consumeChance` 或 `chance` 都等价于传 `1`。物品和流体的概率低于 `0` 时按 `0` 处理，高于 `1` 或为 `NaN` 时按 `1` 处理。化学品概率越界则会报错。
 
-- **参数表**：`itemId`（`String`）— 物品 ID；`count`（`long`）— 输入数量；`consumeChance`（`float`）— 每次消耗该输入的概率。另有 `int` 重载。
-- **返回**：物品 `MachineIngredient`；输入方向固定为 `INPUT`。
-- **抛出**：`IllegalArgumentException`：物品未知、ID 无效或数量小于 1。超过 `int` 上限的数量饱和到上限；概率由输入模型规范化到 `0..1`。
-- **默认值**：无；组件谓词为空。
+##### `itemInput(String itemId, long count) → MachineIngredient`
+
+- **参数表**：`itemId`（`String`）— 物品 ID；`count`（`long`）— 输入数量。另有 `int` 数量重载。
+- **返回**：具体物品输入，消耗概率为 `1`，不限制物品组件。
+- **抛出**：`IllegalArgumentException`：物品未知、ID 无效或数量小于 1。
 - **示例**：
 
 ```javascript
-const ingredient = api.itemInput("minecraft:iron_ingot", 1, 1.0)
+const ingredient = api.itemInput("minecraft:iron_ingot", 1)
+```
+
+##### `itemInput(String itemId, long count, float consumeChance) → MachineIngredient`
+
+- **参数表**：前两个参数同上；`consumeChance`（`float`）— 消耗概率。传 `0` 时仍须匹配物品，但不消耗。
+- **返回**：物品 `MachineIngredient`，按指定概率消耗。
+- **抛出**：同上。
+- **示例**：
+
+```javascript
+const ingredient = api.itemInput("minecraft:iron_ingot", 1, 0.5)
+```
+
+##### `tagInput(String tagId, long count) → MachineIngredient`
+
+- **参数表**：`tagId`（`String`）— 物品标签 ID；`count`（`long`）— 数量。另有 `int` 数量重载。
+- **返回**：按标签匹配物品，消耗概率为 `1`，不限制物品组件。
+- **抛出**：标签 ID 无效、标签不存在或数量小于 1 时查找或构造失败；当前物品注册表不可用时抛 `IllegalStateException`。
+- **示例**：
+
+```javascript
+const ingredient = api.tagInput("c:ingots/iron", 1)
 ```
 
 ##### `tagInput(String tagId, long count, float consumeChance) → MachineIngredient`
 
-- **参数表**：`tagId`（`String`）— 物品标签 ID；`count`（`long`）— 数量；`consumeChance`（`float`）— 消耗概率。另有 `int` 重载。
-- **返回**：由物品标签构造的物品输入。
-- **抛出**：`IllegalArgumentException`：标签 ID 无效、标签不存在或数量最终非法；`IllegalStateException`：当前物品注册表不可用。
-- **默认值**：组件谓词为空。
+- **参数表**：前两个参数同上；`consumeChance`（`float`）— 消耗概率。
+- **返回**：按标签匹配的物品输入，按指定概率消耗。
+- **抛出**：同上。
 - **示例**：
 
 ```javascript
-const ingredient = api.tagInput("c:ingots/iron", 1, 1.0)
+const ingredient = api.tagInput("c:ingots/iron", 1, 0.5)
 ```
 
 ##### `fluidInput(String fluidId, long amount) → MachineIngredient`
@@ -1283,11 +1305,22 @@ const fuel = api.chemicalTagInput("mekanism:fuels", 1000)
 const fuel = api.chemicalTagInput("mekanism:fuels", 1000, 0.5)
 ```
 
+##### `chemicalOutput(String chemicalId, long amount) → CustomRecipeIo`
+
+- **参数表**：`chemicalId`（`String`）— 化学品 ID；`amount`（`long`）— 输出数量。
+- **返回**：`mekanism:chemical` 输出 IO，产出概率为 `1`。必须使用具体化学品 ID，不能使用标签。
+- **抛出**：`IllegalArgumentException`：ID 无效，或 payload 校验失败。
+- **示例**：
+
+```javascript
+const hydrogen = api.chemicalOutput("mekanism:hydrogen", 500)
+```
+
 ##### `chemicalOutput(String chemicalId, long amount, double chance) → CustomRecipeIo`
 
-- **参数表**：`chemicalId`（`String`）— 化学品 ID；`amount`（`long`）— 输出数量；`chance`（`double`）— 输出概率。
-- **返回**：`mekanism:chemical` 输出 IO；输出必须指定具体化学品 ID，不能使用标签。
-- **抛出**：`IllegalArgumentException`：ID 无效，或 payload 校验失败。
+- **参数表**：前两个参数同上；`chance`（`double`）— 产出概率，必须为 `0` 到 `1` 之间的有限数。
+- **返回**：按指定概率产出具体化学品的 `mekanism:chemical` 输出 IO。
+- **抛出**：`IllegalArgumentException`：ID 无效、概率越界或 payload 校验失败。
 - **示例**：
 
 ```javascript
@@ -1365,32 +1398,51 @@ const payload = { type: "neoforge:energy", io: "input", fe_per_tick: 12 }
 const custom = api.customRecipeIo("neoforge:energy", api.recipeIO().INPUT, payload)
 ```
 
-##### `itemOutputRequirement(String itemId, long count, float chance) → MachineRequirement`
+##### `itemOutputRequirement(String itemId, long count) → MachineRequirement`
 
-- **参数表**：`itemId`（`String`）— 物品 ID；`count`（`long`）— 输出数量；`chance`（`float`）— 输出概率。另有 `int` 重载。
-- **返回**：方向为输出的物品需求。
+- **参数表**：`itemId`（`String`）— 物品 ID；`count`（`long`）— 输出数量。另有 `int` 数量重载。
+- **返回**：物品输出需求，产出概率为 `1`，不带组件谓词。
 - **抛出**：`IllegalArgumentException`：物品未知、ID 无效或数量小于 1。
-- **默认值**：无；数据组件谓词为空。
 - **示例**：
 
 ```javascript
-const output = api.itemOutputRequirement("minecraft:iron_nugget", 10, 1.0)
+const output = api.itemOutputRequirement("minecraft:iron_nugget", 10)
 ```
 
-##### `itemOutputRequirementWithComponents(String itemId, long count, JsonElement components, float chance) → MachineRequirement`
+##### `itemOutputRequirement(String itemId, long count, float chance) → MachineRequirement`
 
-- **参数表**：`itemId`（`String`）— 物品 ID；`count`（`long`）— 输出数量；`components`（`JsonElement`）— `DataComponentPredicateSet` codec 的 JSON；`chance`（`float`）— 输出概率。另有 `int` 重载。
-- **返回**：带 `DataComponentPredicateSet` 的物品输出需求；`ItemRequirement.resolvedStack()` 在栈副本上应用能解码的精确组件值，非精确谓词不自动变成具体组件。
+- **参数表**：前两个参数同上；`chance`（`float`）— 产出概率。
+- **返回**：按指定概率产出的物品需求，不带组件谓词。
+- **抛出**：同上。
+- **示例**：
+
+```javascript
+const output = api.itemOutputRequirement("minecraft:iron_nugget", 10, 0.5)
+```
+
+##### `itemOutputRequirementWithComponents(String itemId, long count, JsonElement components) → MachineRequirement`
+
+- **参数表**：`itemId`（`String`）— 物品 ID；`count`（`long`）— 输出数量；`components`（`JsonElement`）— `DataComponentPredicateSet` codec 的 JSON。另有 `int` 数量重载。
+- **返回**：带 `DataComponentPredicateSet` 的物品输出需求，产出概率为 `1`。`ItemRequirement.resolvedStack()` 在栈副本上应用能解码的精确组件值，非精确谓词不自动变成具体组件。
 - **抛出**：`IllegalArgumentException` 或 codec 异常：物品未知、组件 JSON 无法解析或数量非法。
-- **默认值**：组件必须显式传入；概率由输出模型规范化。
 - **示例**：
 
 ```javascript
 const output = api.itemOutputRequirementWithComponents(
-    "minecraft:diamond_sword",
-    1,
-    { "minecraft:custom_name": { text: "Marked" } },
-    1.0
+    "minecraft:iron_sword", 1, { "minecraft:repair_cost": 2 }
+)
+```
+
+##### `itemOutputRequirementWithComponents(String itemId, long count, JsonElement components, float chance) → MachineRequirement`
+
+- **参数表**：前三个参数同上；`chance`（`float`）— 产出概率。
+- **返回**：按指定概率产出的物品需求，组件解析规则同上。
+- **抛出**：同上。
+- **示例**：
+
+```javascript
+const output = api.itemOutputRequirementWithComponents(
+    "minecraft:iron_sword", 1, { "minecraft:repair_cost": 2 }, 0.5
 )
 ```
 
@@ -1418,12 +1470,22 @@ const input = api.itemInputRequirement("minecraft:iron_ingot", 1)
 const input = api.fluidInputRequirement("minecraft:water", 1000)
 ```
 
+##### `fluidOutputRequirement(String fluidId, long amount) → MachineRequirement`
+
+- **参数表**：`fluidId`（`String`）— 流体 ID；`amount`（`long`）— 输出量。另有 `int` 数量重载。
+- **返回**：流体输出需求，产出概率为 `1`。
+- **抛出**：`IllegalArgumentException`：流体未知、ID 无效或数量小于 1。
+- **示例**：
+
+```javascript
+const output = api.fluidOutputRequirement("minecraft:lava", 250)
+```
+
 ##### `fluidOutputRequirement(String fluidId, long amount, float chance) → MachineRequirement`
 
-- **参数表**：`fluidId`（`String`）— 流体 ID；`amount`（`long`）— 输出量；`chance`（`float`）— 输出概率。另有 `int` 重载。
-- **返回**：方向为输出的流体需求。
-- **抛出**：`IllegalArgumentException`：流体未知；数量和概率由流体需求/配方校验处理。
-- **默认值**：无。
+- **参数表**：前两个参数同上；`chance`（`float`）— 产出概率。
+- **返回**：按指定概率产出的流体需求。
+- **抛出**：同上。
 - **示例**：
 
 ```javascript
@@ -3368,7 +3430,7 @@ ServerEvents.recipes(event => {
 
 ### `MachineRecipeBuilderJS`
 
-源码：[MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java)。该类不继承 `BuilderBase`，没有机器注册构建器的 `register()`；`MMCRServerEventJS` 也没有 `createRecipe` 方法。
+源码：[MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java)。该类不继承 `BuilderBase`，没有机器注册构建器的 `register()`；`MMCRServerEventJS` 也没有 `createRecipe` 方法。
 
 #### 创建、字段与默认值
 
@@ -3378,7 +3440,7 @@ ServerEvents.recipes(event => {
 
 下文 `id`、`recipePool`、`custom`、物品/标签输入、物品输出、流体输入、化学品 IO 和闪电 IO 的单个资源 ID 参数均有对应的 `Identifier` 重载；数量、组件与概率重载保持对应。`requiresLevel` 另有 `(Identifier typeId, Identifier levelId)`，`requiredHost` 另有 `(Identifier hostId)`。智能接口的 `String type` 仍是类型名，不属于这批 ID 重载。
 
-`requiredHosts(Identifier...)` 标记 `@HideFromJS`，脚本使用 `requiredHosts(String...)`；显式无参 `requiredHosts()` 不修改集合，直接返回当前构建器。新增这些重载不改变数据驱动 `MachineRecipeSchema` 的函数签名。
+`requiredHosts(Identifier...)` 标记 `@HideFromJS`，脚本使用 `requiredHosts(String...)`；显式无参 `requiredHosts()` 不修改集合，直接返回当前构建器。上述 `Identifier` 重载不改变数据驱动 schema 的参数类型。
 
 #### 基础设置与列表重载
 
@@ -3394,7 +3456,9 @@ ServerEvents.recipes(event => {
 | `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | 无参设置 `true`，默认 `false`。启用后，配方完成时可跳过没有匹配接收端的产物；已有接收端装不下时，整批等待。 |
 | `deriveRequirements(boolean derive)` | 是否把传统输入、物品输出、流体输出派生为需求，默认 `true`。 |
 | `inputs(List<MachineIngredient>)` / `addInput(MachineIngredient)` | 前者清空并替换传统输入，后者追加。 |
-| `outputs(List<ItemStack>)` / `addOutput(ItemStack, float chance)` | 前者清空物品输出、概率和暂存的组件输出，每项概率设为 1；后者追加栈及概率。 |
+| `outputs(List<ItemStack>)` | 清空并替换物品输出，重置概率和暂存的组件输出，每项概率设为 1。 |
+| `addOutput(ItemStack output)` | 追加一栈物品，产出概率为 1。 |
+| `addOutput(ItemStack output, float chance)` | 追加一栈物品，显式指定产出概率。 |
 | `fluidOutputs(List<FluidStack>)` | 替换流体输出列表，每项最终输出概率为 1；没有 `fluidOutput(...)` 快捷方法，使用 `api.fluidStack`。 |
 | `requirements(List<MachineRequirement>)` | 替换显式需求列表，不清空自定义输出列表。 |
 | `addRequirement(MachineRequirement)` | 直接追加一条需求，包括[环境需求](#environment-requirements)，返回当前构建器。 |
@@ -3418,7 +3482,8 @@ ServerEvents.recipes(event => {
 | `tagInput(String tagId, long count)` | 标签输入，无组件匹配，完全消耗。 |
 | `itemInputWithComponents(String itemId, long count, JsonElement components)` | 组件匹配输入，概率 1。 |
 | `itemInputWithComponents(String itemId, long count, JsonElement components, float consumeChance)` | 组件匹配输入，显式消耗概率。 |
-| `tagInputWithComponents(String tagId, long count, JsonElement components, float consumeChance)` | 标签与组件同时匹配；没有省略概率的三参数重载。 |
+| `tagInputWithComponents(String tagId, long count, JsonElement components)` | 同时匹配标签和组件，消耗概率为 1。 |
+| `tagInputWithComponents(String tagId, long count, JsonElement components, float consumeChance)` | 同时匹配标签和组件，显式指定消耗概率。 |
 | `notConsumableItemInput(String itemId, long count)` | 消耗概率固定 0，输入仍参与存在性检查。 |
 | `chancedItemInput(String itemId, long count, float consumeChance)` | 无组件条件的概率消耗。 |
 
@@ -3430,7 +3495,7 @@ ServerEvents.recipes(event => {
 | `chancedItemOutput(String itemId, long count, float chance)` / 对应 `int` 重载 | 追加概率物品输出。 |
 | `itemOutputWithComponents(String itemId, long count, JsonElement components)` / 对应 `int` 重载 | 暂存带真实栈组件的 JSON 输出，数量必须为正，概率固定 1；没有四参数概率重载。 |
 
-**真实拼写与语义区分**：`api.itemOutputRequirementWithComponents(itemId, count, components, chance)` 是需求工厂；`builder.itemOutputWithComponents(itemId, count, components)` 是配方栈输出，两者都存在，不能相互改名。前者解析组件谓词并由需求解析输出栈，后者在 `createObject()` 中通过当前 `RecipesKubeEvent` 的 registry-aware ops 解码 `MachineOutput.RECIPE_ITEM_STACK_CODEC`。
+`api.itemOutputRequirementWithComponents` 创建物品需求，支持显式指定产出概率，组件按谓词解析。`builder.itemOutputWithComponents` 追加物品栈，产出概率固定为 1。后者在 `createObject()` 中通过当前 `RecipesKubeEvent` 的 registry-aware ops 解码 `MachineOutput.RECIPE_ITEM_STACK_CODEC`。
 
 因此，只要使用构建器的 `itemOutputWithComponents`，就必须在 **`ServerEvents.recipes` 回调内完成 `createObject()` / `build()`**，否则抛 `IllegalStateException("Component item outputs must be built during the KubeJS recipe event")`。它保持与普通物品输出的相对顺序。可在配方事件中用 `createObject()` 检查构造，但这不会登记配方。
 
@@ -3447,6 +3512,7 @@ ServerEvents.recipes(event => {
 | `chemicalInput(String chemicalId, long amount, double consumeChance)` | 化学品概率消耗。 |
 | `chemicalTagInput(String tagId, long amount)` | 标签化学品输入，概率 1。 |
 | `chemicalTagInput(String tagId, long amount, double consumeChance)` | 标签化学品概率消耗。 |
+| `chemicalOutput(String chemicalId, long amount)` | 具体化学品输出，产出概率为 1，不能用标签代替具体 ID。 |
 | `chemicalOutput(String chemicalId, long amount, double chance)` | 具体化学品概率输出，不能用标签代替具体 ID。 |
 | `heatTemperatureInput(double temperature)` | 最低温度输入（K）。 |
 | `heatOutput(double heat)` | 输出热量声明。 |
@@ -3550,14 +3616,17 @@ MMCREvents.server(event => {
 | `chemicalTagInput(tagId, amount)` | `(String, long)` | 追加标签化学品输入，完全消耗。 |
 | `chemicalInputChance(chemicalId, amount, consumeChance)` | `(String, long, double)` | 追加具体化学品概率输入；概率 0..1。 |
 | `chemicalTagInputChance(tagId, amount, consumeChance)` | `(String, long, double)` | 追加标签化学品概率输入；概率 0..1。 |
-| `chemicalOutput(chemicalId, amount, chance)` | `(String, long, double)` | 追加具体化学品输出到 `outputs`；概率 0..1。 |
+| `chemicalOutput(chemicalId, amount)` | `(String, long)` | 追加具体化学品输出到 `outputs`，产出概率为 1。 |
+| `chemicalOutput(chemicalId, amount, chance)` | `(String, long, double)` | 追加具体化学品输出到 `outputs`，显式概率范围为 0..1。 |
 | `heatTemperatureInput(temperature)` | `(double)` | 追加最低温度输入，非负温度。 |
 | `heatOutput(heat)` | `(double)` | 注册输出 codec 时追加到 `outputs`，否则走需求解码；热量非负。 |
 | `lightningInput(tierId, amount)` | `(String, long)` | 追加一次性闪电输入到 `requirements`。 |
 | `lightningOutput(tierId, amount)` | `(String, long)` | 追加必定产出的闪电输出到 `outputs`。 |
 | `lightningOutputChance(tierId, amount, chance)` | `(String, long, float)` | 追加概率闪电输出到 `outputs`，概率按闪电规则归一化。 |
 
-源码：[MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java)。以上是显式注册的 17 个 schema 函数。[环境需求快捷方法](#environment-requirements)由配方对象实现，不在这张函数表中。化学品与闪电数量的组件约束为正 `long`；温度和热量使用非负 `double` 组件，payload 继续校验有限值。不要据编程式构建器推导 schema 存在 `itemOutputWithComponents`、`requiresStage`、`requiredHosts`、三参数 `chemicalInput` 或三参数 `lightningOutput`，源码未注册这些函数。
+源码：[MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java)。以上共 17 个显式注册的 schema 函数，`chemicalOutput` 的两种调用共用一个函数。[环境需求快捷方法](#environment-requirements)由配方对象实现，不在这张函数表中。化学品与闪电数量的组件约束为正 `long`；温度和热量使用非负 `double` 组件，payload 继续校验有限值。不要据编程式构建器推导 schema 存在 `itemOutputWithComponents`、`requiresStage`、`requiredHosts`、三参数 `chemicalInput` 或三参数 `lightningOutput`，源码未注册这些函数。
+
+例如，schema 链上的 `.chemicalOutput("mekanism:hydrogen", 200)` 等价于显式传入第三个参数 `1`；传 `0.25` 表示有 25% 概率产出 200 单位氢气，不是每次产出 50 单位。见 [Rhino 化学品输出示例](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/test/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchemaTest.java)和[物品、流体重载对照](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/test/java/cn/howxu/mmcr/compat/kubejs/ModuleRecipeBuilderJSTest.java)。
 
 数据驱动配方 JSON 的顶层字段 `priority` 默认 `0`，同样是**数值越小越先尝试**，不是数字大优先。该字段没有对应的 schema 键或额外注册的 `priority(...)` 函数；需要设置时可在 `event.custom({...})` 的配方 JSON 中写入 `priority`。不要把编程式构建器的 `.priority(int)` 当成 schema 方法。
 
@@ -3626,7 +3695,7 @@ requirements: [
 ]
 ```
 
-`mekanism:chemical` 的 `kind` 可为 `chemical` 或 `tag`；输出必须指定具体化学品 ID。`consume_chance` 与 `chance` 范围为 `0` 到 `1`。未加载 Mekanism 时，这些类型不可执行。
+`mekanism:chemical` 的 `kind` 可为 `chemical` 或 `tag`；输出必须指定具体化学品 ID。输入的 `consume_chance` 和输出的 `chance` 均默认为 `1`，取值范围为 `0` 到 `1`。未加载 Mekanism 时，这些类型不可执行。
 
 `requirements` 也可直接写入阶段需求：
 

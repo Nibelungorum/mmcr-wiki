@@ -277,7 +277,7 @@ ctx.screenText().replace(
 Call `ctx.ioPlan()` a **second time**, adding 1 iron ingot input + 1 gold nugget output:
 
 - `api.itemInputRequirement(itemId, count)` constructs an "item input" requirement.
-- `api.itemOutputRequirement(itemId, count, chance)` constructs an item output requirement; `chance = 1.0` means output is always attempted.
+- `api.itemOutputRequirement(itemId, count, chance)` creates an item output requirement. You can omit `1.0` in the example above: `api.itemOutputRequirement("minecraft:gold_nugget", 1)` still attempts to produce one gold nugget. The output slot must have room for it.
 - Note the distinction between `plan.add(...)` and `plan.addInput(...)` / `plan.addOutput(...)`: `add(...)` automatically routes to `addInput` or `addOutput` based on `requirement.io()`, making it more general.
 
 After simulation, validate inputs with `simulation.inputsSatisfied()`, then iterate over `simulation.outputs()` to check `accepted() >= requested()` for each output, requiring that **all outputs fit**; otherwise, `return`.

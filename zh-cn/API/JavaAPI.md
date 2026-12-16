@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties)。
 
 ## 包路径与边界
 
@@ -913,6 +913,7 @@ RecipeDraft inputItem(Item item, int count);
 RecipeDraft inputItem(Ingredient item, int count);
 RecipeDraft inputItem(TagKey<Item> tag, int count);
 RecipeDraft inputItemTag(TagKey<Item> tag, int count);
+RecipeDraft inputItem(Ingredient item, int count, ComponentConstraints components);
 RecipeDraft inputItem(Ingredient item, int count, ComponentConstraints components, float consumeChance);
 RecipeDraft inputFluid(Fluid fluid, int amount);
 RecipeDraft inputFluid(Fluid fluid, int amount, float consumeChance);
@@ -952,6 +953,7 @@ RecipeDraft inputChemical(Identifier id, long amount);
 RecipeDraft inputChemical(Identifier id, long amount, float consumeChance);
 RecipeDraft inputChemicalTag(Identifier id, long amount);
 RecipeDraft inputChemicalTag(Identifier id, long amount, float consumeChance);
+RecipeDraft outputChemical(Identifier id, long amount);
 RecipeDraft outputChemical(Identifier id, long amount, float chance);
 RecipeDraft inputHeatTemperature(double temperature);
 RecipeDraft outputHeat(double heat);
@@ -969,6 +971,8 @@ RecipeSpec build();
 源码：[候选排序与最低等级检查](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/80fd9220075a26a4bb77386a31b83fccc9ec7c3f/src/main/java/cn/howxu/mmcr/api/recipe/RecipeSearchTask.java)。
 
 物品数量/流体数量使用 `int`，能量是 `long` **FE/t**；化学品是 `long`。`iFEt`/`oFEt` 是能量输入/输出别名。`consumeChance` 是输入消耗概率，0 表示仍须匹配但不消耗；输出 `chance` 是产出概率，二者不能混淆。普通概率参数需有限且位于 `[0,1]`；闪电输出使用下节说明的概率归一化规则。
+
+从 `6958be1c3` 起，`RecipeDraft.inputItem(ingredient, count, components)` 和 `IoValues.itemInput(ingredient, count, components)` 省略的是消耗概率，组件条件仍须匹配。匹配后按指定数量消耗，等价于末尾传 `1F`。若只要求物品存在而不消耗，仍要显式传 `0F`。见[公共 API 示例与断言](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/test/java/cn/howxu/mmcr/publicapi/PublicRecipeBuilderTest.java)。
 
 `requiredHost` 约束模块配方可接受的宿主，`modifier` 引用已注册修饰符 ID，将其配方修正加入该配方，不要求机器通过 `allowModifier` 允许它，`stageRequirement` 约束最低结构阶段。完成时默认整批交付。开启 `allowPartialOutputs(true)` 后，只能跳过没有匹配接收端的产物。例如配方产出物品和水：没有接收水的端口时可以只交付物品；有匹配的水罐但剩余空间不足时，整批等待，不会先发物品或只灌入一部分水。见[完成批次交付测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/test/java/cn/howxu/mmcr/internal/runtime/FinishBatchDeliveryTest.java)。
 
@@ -1089,6 +1093,7 @@ JsonElement payload();
 ```java
 public static ItemInputSpec itemInput(Item item, int count);
 public static ItemInputSpec itemInput(Ingredient item, int count);
+public static ItemInputSpec itemInput(Ingredient item, int count, ComponentConstraints components);
 public static ItemInputSpec itemInput(Ingredient item, int count, ComponentConstraints components, float consumeChance);
 public static ItemOutputSpec itemOutput(Item item, int count);
 public static ItemOutputSpec itemOutput(ItemStack stack);
@@ -1115,12 +1120,15 @@ public static JsonObject chemicalInputPayload(Identifier id, long amount);
 public static JsonObject chemicalInputPayload(Identifier id, long amount, float consumeChance);
 public static JsonObject chemicalTagInputPayload(Identifier id, long amount);
 public static JsonObject chemicalTagInputPayload(Identifier id, long amount, float consumeChance);
+public static JsonObject chemicalOutputPayload(Identifier id, long amount);
 public static JsonObject chemicalOutputPayload(Identifier id, long amount, float chance);
 public static JsonObject heatInputPayload(double value);
 public static JsonObject heatOutputPayload(double value);
 ```
 
-公共层的中立 JSON 构造器。化学品输入可精确指定 ID 或标签，热量输入表示最低温度，热量输出表示产生的热量。实际执行仍由 MMCR 的 Mekanism 联动能力提供；仅拥有公共 API jar 不会安装或注册化学品/热量端口。通常直接使用 `RecipeDraft.inputChemical` 等便捷方法即可。
+`MekanismIo.chemicalOutputPayload(id, amount)` 只构造 JSON 载荷，`RecipeDraft.outputChemical(id, amount)` 直接向配方追加化学品输出。两者省略 `chance` 都等价于传 `1F`；要让 200 单位氢气有 25% 概率产出，写 `draft.outputChemical(Identifier.parse("mekanism:hydrogen"), 200L, 0.25F)`。
+
+化学品输入可精确指定 ID 或标签，热量输入表示最低温度，热量输出表示产生的热量。实际执行仍由 MMCR 的 Mekanism 联动能力提供；仅拥有公共 API jar 不会安装或注册化学品/热量端口。通常直接使用 `RecipeDraft.inputChemical` 等便捷方法即可。
 
 ## 7. 配方需求 requirements
 
@@ -1339,7 +1347,7 @@ Optional<DataComponentPatch> exactPatch();
 ComponentConstraints named = ComponentConstraints.ofTypes(Map.of(
         DataComponents.CUSTOM_NAME,
         ComponentConditions.text(Component.literal("Catalyst"), TextMatchMode.PLAIN)));
-// 将 named 传给 inputItem(..., named, consumeChance)，只匹配指定名称的输入
+// inputItem(ingredient, count, named) 只匹配指定名称的输入，消耗概率为 1
 ```
 
 源码：[公共条件集](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/recipe/component/ComponentConstraints.java)、[匹配与展示实现](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/component/DataComponentPredicateSet.java)。

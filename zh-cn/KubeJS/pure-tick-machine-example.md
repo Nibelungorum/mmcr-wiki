@@ -277,7 +277,7 @@ ctx.screenText().replace(
 **第二次**调用 `ctx.ioPlan()`，加入 1 个铁锭输入 + 1 个金粒输出：
 
 - `api.itemInputRequirement(itemId, count)` 构造"物品输入"需求。
-- `api.itemOutputRequirement(itemId, count, chance)` 构造物品输出需求，`chance = 1.0` 表示必定尝试产出。
+- `api.itemOutputRequirement(itemId, count, chance)` 构造物品输出需求。上例的 `1.0` 可以省略，写成 `api.itemOutputRequirement("minecraft:gold_nugget", 1)` 同样会尝试产出 1 个金粒；输出槽仍须有空间。
 - 注意 `plan.add(...)` 与 `plan.addInput(...)` / `plan.addOutput(...)` 的区别：`add(...)` 根据 `requirement.io()` 自动路由到 `addInput` 或 `addOutput`，是更通用的写法。
 
 模拟后通过 `simulation.inputsSatisfied()` 校验输入，再遍历 `simulation.outputs()` 检查每个输出项的 `accepted() >= requested()`，强制要求**全部输出能放下**，否则 `return`。

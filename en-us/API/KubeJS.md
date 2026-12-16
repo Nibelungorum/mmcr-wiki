@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. The client event lets you add JEI recipe descriptions and choose a page layout for each recipe pool.
 
@@ -545,7 +545,7 @@ The following methods provide `Identifier` overloads alongside their original st
 | `tag` / `tagInput` | `tagId` |
 | `itemInput` / `itemInputRequirement` / `itemOutputRequirement` / `itemOutputRequirementWithComponents` | `itemId` |
 | `fluidInput` / `fluidStack` / `fluidInputRequirement` / `fluidOutputRequirement` | `fluidId` |
-| `chemicalInput` / `chemicalOutput` | `chemicalId`; includes `chemicalInput` with a consumption chance. |
+| `chemicalInput` / `chemicalOutput` | `chemicalId`; both the two- and three-argument forms are supported. |
 | `chemicalTagInput` | `tagId`; both two- and three-argument versions. |
 | `customRecipeIo` | `typeId` |
 | `modifierUse` | `modifierId` |
@@ -1187,32 +1187,54 @@ Source (`6f9d7070`): [KubeJS entry point](https://github.com/Nibelungorum/Modula
 
 #### Recipe Inputs and Outputs
 
-The following factories create Java IO declarations; they do not register recipes on their own. Requirements and `CustomRecipeIo` can be added to a custom tick's `MachineIoPlan` or passed to a programmatic `MachineRecipeBuilderJS`; pass `MachineIngredient` to its `inputs` / `addInput` methods. Data-driven schemas accept JSON, so these Java objects cannot be used directly as JSON list entries.
+The following factories create Java IO declarations; they do not register recipes on their own. Requirements and `CustomRecipeIo` can be added to a custom tick's `MachineIoPlan` or passed to a programmatic `MachineRecipeBuilderJS`; pass `MachineIngredient` to its `inputs` / `addInput` methods. In data-driven recipes, `requirements([...])` can encode a `MachineRequirement` as JSON. You cannot pass `MachineIngredient` or `CustomRecipeIo` directly as entries in that list.
 
 Item and fluid amounts in the facade (including `fluidStack` and the corresponding Requirement factories) go through `MachineOutput.recipeStackAmount(long)`: **values below 1 are rejected immediately, and values above `Integer.MAX_VALUE` are capped at that limit**. The `int` overloads delegate to the `long` overloads. This is not a general limit on FE/t or chemical `long` amounts, which use their own models and validation.
 
-##### `itemInput(String itemId, long count, float consumeChance) → MachineIngredient`
+For the [`KubeJSApi` factories](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java) below, omitting `consumeChance` or `chance` is equivalent to passing `1`. For items and fluids, values below `0` become `0`, and values above `1` or `NaN` become `1`. An out-of-range chance for a chemical raises an error.
 
-- **Parameters**: `itemId` (`String`) — item ID; `count` (`long`) — input count; `consumeChance` (`float`) — probability of consuming this input each time. An `int` overload is also available.
-- **Returns**: An item `MachineIngredient`; the direction is fixed to `INPUT`.
-- **Throws**: `IllegalArgumentException` if the item is unknown, the ID is invalid, or the count is below 1. Counts above the `int` limit are capped at that limit; the input model normalizes the probability to `0..1`.
-- **Defaults**: None; the component predicate is empty.
+##### `itemInput(String itemId, long count) → MachineIngredient`
+
+- **Parameters**: `itemId` (`String`) — item ID; `count` (`long`) — input count. An `int` overload is also available.
+- **Returns**: An input that matches a specific item regardless of its components, with a consumption chance of `1`.
+- **Throws**: `IllegalArgumentException` if the item is unknown, the ID is invalid, or the count is below 1.
 - **Example**:
 
 ```javascript
-const ingredient = api.itemInput("minecraft:iron_ingot", 1, 1.0)
+const ingredient = api.itemInput("minecraft:iron_ingot", 1)
+```
+
+##### `itemInput(String itemId, long count, float consumeChance) → MachineIngredient`
+
+- **Parameters**: The first two parameters are the same as above; `consumeChance` (`float`) — consumption probability. Pass `0` to require a matching item without consuming it.
+- **Returns**: An item `MachineIngredient` with the specified consumption chance.
+- **Throws**: Same as above.
+- **Example**:
+
+```javascript
+const ingredient = api.itemInput("minecraft:iron_ingot", 1, 0.5)
+```
+
+##### `tagInput(String tagId, long count) → MachineIngredient`
+
+- **Parameters**: `tagId` (`String`) — item tag ID; `count` (`long`) — count. An `int` overload is also available.
+- **Returns**: An input that matches items by tag regardless of their components, with a consumption chance of `1`.
+- **Throws**: Lookup or construction fails if the tag ID is invalid, the tag does not exist, or the count is below 1. An unavailable item registry causes an `IllegalStateException`.
+- **Example**:
+
+```javascript
+const ingredient = api.tagInput("c:ingots/iron", 1)
 ```
 
 ##### `tagInput(String tagId, long count, float consumeChance) → MachineIngredient`
 
-- **Parameters**: `tagId` (`String`) — item tag ID; `count` (`long`) — count; `consumeChance` (`float`) — consumption probability. An `int` overload is also available.
-- **Returns**: An item input constructed from an item tag.
-- **Throws**: `IllegalArgumentException` if the tag ID is invalid, the tag does not exist, or the resulting count is invalid; `IllegalStateException` if the current item registry is unavailable.
-- **Defaults**: The component predicate is empty.
+- **Parameters**: The first two parameters are the same as above; `consumeChance` (`float`) — consumption probability.
+- **Returns**: A tag-based item input with the specified consumption chance.
+- **Throws**: Same as above.
 - **Example**:
 
 ```javascript
-const ingredient = api.tagInput("c:ingots/iron", 1, 1.0)
+const ingredient = api.tagInput("c:ingots/iron", 1, 0.5)
 ```
 
 ##### `fluidInput(String fluidId, long amount) → MachineIngredient`
@@ -1283,11 +1305,22 @@ const fuel = api.chemicalTagInput("mekanism:fuels", 1000)
 const fuel = api.chemicalTagInput("mekanism:fuels", 1000, 0.5)
 ```
 
+##### `chemicalOutput(String chemicalId, long amount) → CustomRecipeIo`
+
+- **Parameters**: `chemicalId` (`String`) — chemical ID; `amount` (`long`) — output amount.
+- **Returns**: A `mekanism:chemical` output with a production chance of `1`. Specify a concrete chemical ID, not a tag.
+- **Throws**: `IllegalArgumentException` if the ID is invalid or payload validation fails.
+- **Example**:
+
+```javascript
+const hydrogen = api.chemicalOutput("mekanism:hydrogen", 500)
+```
+
 ##### `chemicalOutput(String chemicalId, long amount, double chance) → CustomRecipeIo`
 
-- **Parameters**: `chemicalId` (`String`) — chemical ID; `amount` (`long`) — output amount; `chance` (`double`) — output probability.
-- **Returns**: A `mekanism:chemical` output IO; outputs must specify a concrete chemical ID and cannot use tags.
-- **Throws**: `IllegalArgumentException` if the ID is invalid or payload validation fails.
+- **Parameters**: The first two parameters are the same as above; `chance` (`double`) — production probability. Must be finite and between `0` and `1`, inclusive.
+- **Returns**: A `mekanism:chemical` output for a specific chemical with the specified production chance.
+- **Throws**: `IllegalArgumentException` if the ID is invalid, the chance is out of range, or payload validation fails.
 - **Example**:
 
 ```javascript
@@ -1365,32 +1398,51 @@ const payload = { type: "neoforge:energy", io: "input", fe_per_tick: 12 }
 const custom = api.customRecipeIo("neoforge:energy", api.recipeIO().INPUT, payload)
 ```
 
-##### `itemOutputRequirement(String itemId, long count, float chance) → MachineRequirement`
+##### `itemOutputRequirement(String itemId, long count) → MachineRequirement`
 
-- **Parameters**: `itemId` (`String`) — item ID; `count` (`long`) — output count; `chance` (`float`) — output probability. An `int` overload is also available.
-- **Returns**: An item requirement with output direction.
+- **Parameters**: `itemId` (`String`) — item ID; `count` (`long`) — output count. An `int` overload is also available.
+- **Returns**: An item output requirement with a production chance of `1` and no component predicates.
 - **Throws**: `IllegalArgumentException` if the item is unknown, the ID is invalid, or the count is below 1.
-- **Defaults**: None; the data component predicate is empty.
 - **Example**:
 
 ```javascript
-const output = api.itemOutputRequirement("minecraft:iron_nugget", 10, 1.0)
+const output = api.itemOutputRequirement("minecraft:iron_nugget", 10)
 ```
 
-##### `itemOutputRequirementWithComponents(String itemId, long count, JsonElement components, float chance) → MachineRequirement`
+##### `itemOutputRequirement(String itemId, long count, float chance) → MachineRequirement`
 
-- **Parameters**: `itemId` (`String`) — item ID; `count` (`long`) — output count; `components` (`JsonElement`) — JSON for the `DataComponentPredicateSet` codec; `chance` (`float`) — output probability. An `int` overload is also available.
-- **Returns**: An item output requirement with a `DataComponentPredicateSet`; `ItemRequirement.resolvedStack()` applies decodable exact component values to a stack copy. Non-exact predicates are not automatically converted into concrete components.
+- **Parameters**: The first two parameters are the same as above; `chance` (`float`) — production probability.
+- **Returns**: An item output requirement with the specified production chance and no component predicates.
+- **Throws**: Same as above.
+- **Example**:
+
+```javascript
+const output = api.itemOutputRequirement("minecraft:iron_nugget", 10, 0.5)
+```
+
+##### `itemOutputRequirementWithComponents(String itemId, long count, JsonElement components) → MachineRequirement`
+
+- **Parameters**: `itemId` (`String`) — item ID; `count` (`long`) — output count; `components` (`JsonElement`) — JSON for the `DataComponentPredicateSet` codec. An `int` overload is also available.
+- **Returns**: An item output requirement with a `DataComponentPredicateSet` and a production chance of `1`. `ItemRequirement.resolvedStack()` applies decodable exact component values to a copy of the stack. Non-exact predicates do not automatically become concrete component values.
 - **Throws**: `IllegalArgumentException` or a codec exception if the item is unknown, the component JSON cannot be parsed, or the count is invalid.
-- **Defaults**: Components must be supplied explicitly; the output model normalizes the probability.
 - **Example**:
 
 ```javascript
 const output = api.itemOutputRequirementWithComponents(
-    "minecraft:diamond_sword",
-    1,
-    { "minecraft:custom_name": { text: "Marked" } },
-    1.0
+    "minecraft:iron_sword", 1, { "minecraft:repair_cost": 2 }
+)
+```
+
+##### `itemOutputRequirementWithComponents(String itemId, long count, JsonElement components, float chance) → MachineRequirement`
+
+- **Parameters**: The first three parameters are the same as above; `chance` (`float`) — production probability.
+- **Returns**: An item output requirement with the specified production chance. Components are resolved as above.
+- **Throws**: Same as above.
+- **Example**:
+
+```javascript
+const output = api.itemOutputRequirementWithComponents(
+    "minecraft:iron_sword", 1, { "minecraft:repair_cost": 2 }, 0.5
 )
 ```
 
@@ -1418,12 +1470,22 @@ const input = api.itemInputRequirement("minecraft:iron_ingot", 1)
 const input = api.fluidInputRequirement("minecraft:water", 1000)
 ```
 
+##### `fluidOutputRequirement(String fluidId, long amount) → MachineRequirement`
+
+- **Parameters**: `fluidId` (`String`) — fluid ID; `amount` (`long`) — output amount. An `int` overload is also available.
+- **Returns**: A fluid output requirement with a production chance of `1`.
+- **Throws**: `IllegalArgumentException` if the fluid is unknown, the ID is invalid, or the amount is below 1.
+- **Example**:
+
+```javascript
+const output = api.fluidOutputRequirement("minecraft:lava", 250)
+```
+
 ##### `fluidOutputRequirement(String fluidId, long amount, float chance) → MachineRequirement`
 
-- **Parameters**: `fluidId` (`String`) — fluid ID; `amount` (`long`) — output amount; `chance` (`float`) — output probability. An `int` overload is also available.
-- **Returns**: A fluid requirement with output direction.
-- **Throws**: `IllegalArgumentException` if the fluid is unknown; amount and probability checks are handled by fluid requirement/recipe validation.
-- **Defaults**: None.
+- **Parameters**: The first two parameters are the same as above; `chance` (`float`) — production probability.
+- **Returns**: A fluid output requirement with the specified production chance.
+- **Throws**: Same as above.
 - **Example**:
 
 ```javascript
@@ -3368,7 +3430,7 @@ See the [datapack decoding tests](https://github.com/Nibelungorum/ModularMachine
 
 ### `MachineRecipeBuilderJS`
 
-Source: [MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java). This class does not extend `BuilderBase` and has no `register()` method like the machine registration builder; `MMCRServerEventJS` also has no `createRecipe` method.
+Source: [MachineRecipeBuilderJS.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeBuilderJS.java). This class does not extend `BuilderBase` and has no `register()` method like the machine registration builder; `MMCRServerEventJS` also has no `createRecipe` method.
 
 #### Construction, Fields, and Defaults
 
@@ -3378,7 +3440,7 @@ All configuration methods below return the current builder; only `createObject` 
 
 The single resource ID parameters of `id`, `recipePool`, `custom`, item/tag inputs, item outputs, fluid inputs, chemical IO, and lightning IO below all have corresponding `Identifier` overloads, preserving the quantity, component, and chance overloads. `requiresLevel` also has `(Identifier typeId, Identifier levelId)`, and `requiredHost` has `(Identifier hostId)`. Smart interface `String type` parameters remain type names and are not part of these ID overloads.
 
-`requiredHosts(Identifier...)` is marked `@HideFromJS`; scripts use `requiredHosts(String...)`. The explicit no-argument `requiredHosts()` returns the current builder without modifying the set. These overloads do not change the function signatures of the data-driven `MachineRecipeSchema`.
+`requiredHosts(Identifier...)` is marked `@HideFromJS`; scripts use `requiredHosts(String...)`. The explicit no-argument `requiredHosts()` returns the current builder without modifying the set. These `Identifier` overloads do not change the parameter types in the data-driven schema.
 
 #### Basic Settings and List Overloads
 
@@ -3394,7 +3456,9 @@ The single resource ID parameters of `id`, `recipePool`, `custom`, item/tag inpu
 | `allowPartialOutputs()` / `allowPartialOutputs(boolean allow)` | Defaults to `false`; the no-argument form sets it to `true`. At completion, the machine can then skip an output with no matching receiver. If a receiver exists but lacks space, the whole batch waits. |
 | `deriveRequirements(boolean derive)` | Controls whether requirements are derived from legacy inputs, item outputs, and fluid outputs; defaults to `true`. |
 | `inputs(List<MachineIngredient>)` / `addInput(MachineIngredient)` | The former clears and replaces legacy inputs; the latter appends an input. |
-| `outputs(List<ItemStack>)` / `addOutput(ItemStack, float chance)` | The former clears item outputs, chances, and pending component outputs, setting each chance to 1; the latter appends a stack and its chance. |
+| `outputs(List<ItemStack>)` | Replaces the item outputs, clears pending component outputs, and resets the chance for each new stack to 1. |
+| `addOutput(ItemStack output)` | Appends an item stack with a production chance of 1. |
+| `addOutput(ItemStack output, float chance)` | Appends an item stack with the specified production chance. |
 | `fluidOutputs(List<FluidStack>)` | Replaces the fluid output list, with a final output chance of 1 for each entry; there is no `fluidOutput(...)` shortcut, so use `api.fluidStack`. |
 | `requirements(List<MachineRequirement>)` | Replaces the explicit requirement list without clearing custom outputs. |
 | `addRequirement(MachineRequirement)` | Appends a requirement, including an [environment requirement](#environment-requirements), and returns the current builder. |
@@ -3418,7 +3482,8 @@ Every method in the table below with a `long` quantity also has an overload with
 | `tagInput(String tagId, long count)` | Tag input, with no component matching and full consumption. |
 | `itemInputWithComponents(String itemId, long count, JsonElement components)` | Component-matched input with a chance of 1. |
 | `itemInputWithComponents(String itemId, long count, JsonElement components, float consumeChance)` | Component-matched input with an explicit consumption chance. |
-| `tagInputWithComponents(String tagId, long count, JsonElement components, float consumeChance)` | Matches both the tag and components; there is no three-argument overload that omits the chance. |
+| `tagInputWithComponents(String tagId, long count, JsonElement components)` | Matches both the tag and components, with a consumption chance of 1. |
+| `tagInputWithComponents(String tagId, long count, JsonElement components, float consumeChance)` | Matches both the tag and components, with the specified consumption chance. |
 | `notConsumableItemInput(String itemId, long count)` | Fixes the consumption chance at 0; the input is still checked for presence. |
 | `chancedItemInput(String itemId, long count, float consumeChance)` | Chance-based consumption with no component predicates. |
 
@@ -3430,7 +3495,7 @@ Every method in the table below with a `long` quantity also has an overload with
 | `chancedItemOutput(String itemId, long count, float chance)` / corresponding `int` overload | Appends a chance-based item output. |
 | `itemOutputWithComponents(String itemId, long count, JsonElement components)` / corresponding `int` overload | Stores a pending JSON output with actual stack components; the count must be positive and the chance is fixed at 1. There is no four-argument chance overload. |
 
-**Exact names and distinct semantics**: `api.itemOutputRequirementWithComponents(itemId, count, components, chance)` is a requirement factory; `builder.itemOutputWithComponents(itemId, count, components)` creates a recipe stack output. Both exist, and their names are not interchangeable. The former parses component predicates and resolves the output stack through the requirement; the latter decodes `MachineOutput.RECIPE_ITEM_STACK_CODEC` in `createObject()` using the current `RecipesKubeEvent`'s registry-aware ops.
+`api.itemOutputRequirementWithComponents` creates an item requirement, accepts an explicit production chance, and parses components as predicates. `builder.itemOutputWithComponents` appends an item stack with a fixed production chance of 1. The latter decodes `MachineOutput.RECIPE_ITEM_STACK_CODEC` in `createObject()` using the current `RecipesKubeEvent`'s registry-aware ops.
 
 Therefore, whenever you use the builder's `itemOutputWithComponents`, you must **call `createObject()` / `build()` inside a `ServerEvents.recipes` callback**; otherwise, it throws `IllegalStateException("Component item outputs must be built during the KubeJS recipe event")`. Its order relative to plain item outputs is preserved. You can use `createObject()` in the recipe event to check construction, but this does not register the recipe.
 
@@ -3447,6 +3512,7 @@ Therefore, whenever you use the builder's `itemOutputWithComponents`, you must *
 | `chemicalInput(String chemicalId, long amount, double consumeChance)` | Chance-based chemical consumption. |
 | `chemicalTagInput(String tagId, long amount)` | Tag-based chemical input with a chance of 1. |
 | `chemicalTagInput(String tagId, long amount, double consumeChance)` | Chance-based consumption of tagged chemicals. |
+| `chemicalOutput(String chemicalId, long amount)` | Outputs a specific chemical with a production chance of 1. A tag cannot replace the specific ID. |
 | `chemicalOutput(String chemicalId, long amount, double chance)` | Chance-based output of a specific chemical; a tag cannot replace the specific ID. |
 | `heatTemperatureInput(double temperature)` | Minimum temperature input (K). |
 | `heatOutput(double heat)` | Heat output declaration. |
@@ -3550,14 +3616,17 @@ The following additional functions are registered on the data-driven recipe `Rec
 | `chemicalTagInput(tagId, amount)` | `(String, long)` | Appends a tag-based chemical input with full consumption. |
 | `chemicalInputChance(chemicalId, amount, consumeChance)` | `(String, long, double)` | Appends a chance-based specific chemical input; chance is 0..1. |
 | `chemicalTagInputChance(tagId, amount, consumeChance)` | `(String, long, double)` | Appends a chance-based tag chemical input; chance is 0..1. |
-| `chemicalOutput(chemicalId, amount, chance)` | `(String, long, double)` | Appends a specific chemical output to `outputs`; chance is 0..1. |
+| `chemicalOutput(chemicalId, amount)` | `(String, long)` | Appends a specific chemical output to `outputs` with a production chance of 1. |
+| `chemicalOutput(chemicalId, amount, chance)` | `(String, long, double)` | Appends a specific chemical output to `outputs` with a chance between 0 and 1. |
 | `heatTemperatureInput(temperature)` | `(double)` | Appends a minimum temperature input with a nonnegative temperature. |
 | `heatOutput(heat)` | `(double)` | Appends to `outputs` if an output codec is registered; otherwise uses requirement decoding. Heat must be nonnegative. |
 | `lightningInput(tierId, amount)` | `(String, long)` | Appends a one-shot lightning input to `requirements`. |
 | `lightningOutput(tierId, amount)` | `(String, long)` | Appends a guaranteed lightning output to `outputs`. |
 | `lightningOutputChance(tierId, amount, chance)` | `(String, long, float)` | Appends a chance-based lightning output to `outputs`, normalizing its chance using lightning rules. |
 
-Source: [MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java). The table lists all 17 explicitly registered schema functions. The recipe object implements the [environment shortcuts](#environment-requirements) directly, so they are not in this table. Chemical and lightning amounts are constrained to positive `long` values by their component; temperature and heat use nonnegative `double` components, with payload validation also checking that values are finite. Do not infer from the programmatic builder that the schema has `itemOutputWithComponents`, `requiresStage`, `requiredHosts`, three-argument `chemicalInput`, or three-argument `lightningOutput`; the source does not register these functions.
+Source: [MachineRecipeSchema.java](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/main/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchema.java). The table lists all 17 explicitly registered schema functions. Both forms of `chemicalOutput` use the same function. The recipe object implements the [environment shortcuts](#environment-requirements) directly, so they are not in this table. Chemical and lightning amounts are constrained to positive `long` values by their component; temperature and heat use nonnegative `double` components, with payload validation also checking that values are finite. Do not infer from the programmatic builder that the schema has `itemOutputWithComponents`, `requiresStage`, `requiredHosts`, three-argument `chemicalInput`, or three-argument `lightningOutput`; the source does not register these functions.
+
+For example, calling `.chemicalOutput("mekanism:hydrogen", 200)` in a schema chain is equivalent to passing `1` as the third argument. Passing `0.25` gives a 25% chance of producing 200 units of hydrogen, not 50 units every time. See the [Rhino chemical output example](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/test/java/cn/howxu/mmcr/compat/kubejs/MachineRecipeSchemaTest.java) and the [item and fluid overload comparisons](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/test/java/cn/howxu/mmcr/compat/kubejs/ModuleRecipeBuilderJSTest.java).
 
 The top-level `priority` field in data-driven recipe JSON defaults to `0` and likewise uses **smaller values first**, not larger values first. There is no corresponding schema key or additionally registered `priority(...)` function. To set it, include `priority` in the recipe JSON passed to `event.custom({...})`. Do not treat the programmatic builder's `.priority(int)` as a schema method.
 
@@ -3626,7 +3695,7 @@ requirements: [
 ]
 ```
 
-The `kind` of `mekanism:chemical` can be `chemical` or `tag`; outputs must specify a concrete chemical ID. `consume_chance` and `chance` range from `0` to `1`. These types cannot execute when Mekanism is not loaded.
+The `kind` of `mekanism:chemical` can be `chemical` or `tag`; outputs must specify a concrete chemical ID. Both `consume_chance` for inputs and `chance` for outputs default to `1` and range from `0` to `1`. These types cannot execute when Mekanism is not loaded.
 
 You can also write a stage requirement directly in `requirements`:
 

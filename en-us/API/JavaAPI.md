@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`5150907b6`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/5150907b6f716eb236474bb4cb3c226918100822/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -913,6 +913,7 @@ RecipeDraft inputItem(Item item, int count);
 RecipeDraft inputItem(Ingredient item, int count);
 RecipeDraft inputItem(TagKey<Item> tag, int count);
 RecipeDraft inputItemTag(TagKey<Item> tag, int count);
+RecipeDraft inputItem(Ingredient item, int count, ComponentConstraints components);
 RecipeDraft inputItem(Ingredient item, int count, ComponentConstraints components, float consumeChance);
 RecipeDraft inputFluid(Fluid fluid, int amount);
 RecipeDraft inputFluid(Fluid fluid, int amount, float consumeChance);
@@ -952,6 +953,7 @@ RecipeDraft inputChemical(Identifier id, long amount);
 RecipeDraft inputChemical(Identifier id, long amount, float consumeChance);
 RecipeDraft inputChemicalTag(Identifier id, long amount);
 RecipeDraft inputChemicalTag(Identifier id, long amount, float consumeChance);
+RecipeDraft outputChemical(Identifier id, long amount);
 RecipeDraft outputChemical(Identifier id, long amount, float chance);
 RecipeDraft inputHeatTemperature(double temperature);
 RecipeDraft outputHeat(double heat);
@@ -969,6 +971,8 @@ Since `cff82b0d5`, datapack recipes also ignore `max_threads`: each recipe ID ha
 Source: [Candidate ordering and minimum-level checks](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/80fd9220075a26a4bb77386a31b83fccc9ec7c3f/src/main/java/cn/howxu/mmcr/api/recipe/RecipeSearchTask.java).
 
 Item and fluid amounts use `int`, energy uses `long` **FE/t** (not the recipe's total energy consumption), and chemical amounts use `long`. `iFEt`/`oFEt` are energy input/output aliases. `consumeChance` is the input consumption probability; 0 means the input must still match but is not consumed. Output `chance` is the production probability; do not confuse the two. Ordinary probability parameters must be finite and within `[0,1]`; lightning outputs use the normalization described in the next section.
+
+As of `6958be1c3`, `RecipeDraft.inputItem(ingredient, count, components)` and `IoValues.itemInput(ingredient, count, components)` let you omit the consumption chance. The item must still match the component constraints. A match consumes the specified count, just as if you had passed `1F` as the last argument. To require the item without consuming it, pass `0F` explicitly. See the [public API examples and assertions](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/src/test/java/cn/howxu/mmcr/publicapi/PublicRecipeBuilderTest.java).
 
 `requiredHost` restricts which hosts can run the module recipe. `modifier` adds a registered modifier's recipe adjustments directly to this recipe; the machine does not need to allow that ID through `allowModifier`. `stageRequirement` sets the minimum structure stage. By default, the machine delivers the whole batch at completion. With `allowPartialOutputs(true)`, it can skip an output only if there is no matching receiver. For a recipe that produces items and water, no water outlet means the items can be delivered on their own. If a matching tank exists but lacks space, the whole batch waits: the machine neither delivers the items early nor fills the tank partway. See the [batch delivery tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/3eb7ead4870c5583e988003b4297fce8684427e4/src/test/java/cn/howxu/mmcr/internal/runtime/FinishBatchDeliveryTest.java).
 
@@ -1089,6 +1093,7 @@ These are factory-generated declarative views. Item/fluid stack and JSON payload
 ```java
 public static ItemInputSpec itemInput(Item item, int count);
 public static ItemInputSpec itemInput(Ingredient item, int count);
+public static ItemInputSpec itemInput(Ingredient item, int count, ComponentConstraints components);
 public static ItemInputSpec itemInput(Ingredient item, int count, ComponentConstraints components, float consumeChance);
 public static ItemOutputSpec itemOutput(Item item, int count);
 public static ItemOutputSpec itemOutput(ItemStack stack);
@@ -1115,12 +1120,15 @@ public static JsonObject chemicalInputPayload(Identifier id, long amount);
 public static JsonObject chemicalInputPayload(Identifier id, long amount, float consumeChance);
 public static JsonObject chemicalTagInputPayload(Identifier id, long amount);
 public static JsonObject chemicalTagInputPayload(Identifier id, long amount, float consumeChance);
+public static JsonObject chemicalOutputPayload(Identifier id, long amount);
 public static JsonObject chemicalOutputPayload(Identifier id, long amount, float chance);
 public static JsonObject heatInputPayload(double value);
 public static JsonObject heatOutputPayload(double value);
 ```
 
-Neutral JSON constructor for the public layer. The chemical input specifies an exact ID or tag, the heat input represents the minimum temperature, and the heat output represents the heat generated. Actual implementation is still provided by MMCR's Mekanism linkage capabilities; simply having the public API jar does not install or register the chemical/thermal ports. Usually just use `RecipeDraft.inputChemical` and other convenient methods.
+`MekanismIo.chemicalOutputPayload(id, amount)` only builds the JSON payload. `RecipeDraft.outputChemical(id, amount)` adds the chemical output directly to the recipe. For both methods, omitting `chance` is equivalent to passing `1F`. For a 25% chance of producing 200 units of hydrogen, use `draft.outputChemical(Identifier.parse("mekanism:hydrogen"), 200L, 0.25F)`.
+
+Chemical inputs can specify an exact ID or a tag. Heat inputs specify a minimum temperature, and heat outputs specify the amount of heat generated. MMCR's Mekanism integration handles execution. The public API jar alone does not install or register chemical or heat ports. In most cases, use convenience methods such as `RecipeDraft.inputChemical`.
 
 ## 7. Recipe requirements
 
@@ -1339,7 +1347,7 @@ Optional<DataComponentPatch> exactPatch();
 ComponentConstraints named = ComponentConstraints.ofTypes(Map.of(
         DataComponents.CUSTOM_NAME,
         ComponentConditions.text(Component.literal("Catalyst"), TextMatchMode.PLAIN)));
-// 将 named 传给 inputItem(..., named, consumeChance)，只匹配指定名称的输入
+// inputItem(ingredient, count, named) matches only items with the specified name and consumes them with probability 1.
 ```
 
 Source code: [public condition set](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/recipe/component/ComponentConstraints.java), [matching and display implementation](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/recipe/component/DataComponentPredicateSet.java).

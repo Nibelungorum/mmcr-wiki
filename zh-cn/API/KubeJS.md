@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。客户端事件可注册 JEI 配方说明，也可按配方池选择页面布局。
 
@@ -941,6 +941,33 @@ structure.set("E", api.anyOfEnergyInput())
 structure.set("E", api.anyOfEnergyOutput())
 ```
 
+##### 按端口 ID、族和方向选择 {#port-selectors}
+
+`event.getAPI()`、机器构建器、结构构建器和阶段构建器都提供同一组[端口谓词](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/compat/kubejs/PortSelectorsJS.java)，返回 `BlockPredicate`。按结构槽位要接受的方块选择方法：
+
+| 槽位接受什么 | 写法 |
+| --- | --- |
+| 一个指定端口 | `api.port("item_input_bus")` |
+| 几个指定端口中的任意一个 | `api.anyOfPort("item_input_bus", "mmcr:item_output_bus")` |
+| 某个注册族中指定方向的端口 | `api.anyOfPorts("mekanism:heat", api.recipeIO().INPUT)`；输出用 `OUTPUT`。 |
+| 工厂控制器、并行控制器、智能接口、数据存储或网络接口 | 分别用 `factoryController()`、`parallelControllers()`、`smartInterface()`、`dataStorage()`、`networkInterface()`。 |
+
+注意单复数：`anyOfPort` 接受一个或多个字符串 ID，无参调用抛 `IllegalArgumentException`。`port(Identifier)`、`anyOfPort(Identifier...)` 和接受底层谓词的 `anyOfPort` 重载不对 Rhino 开放。要合并不同条件，用 `api.anyOf(...)`：
+
+```javascript
+structure.set("A", api.anyOf(api.block("minecraft:stone_bricks"), api.anyOfHeatInput()))
+```
+
+Mekanism 的三类端口也可以按方向匹配：
+
+| 端口族 | 仅输入 | 仅输出 |
+| --- | --- | --- |
+| 化学品 | `anyOfChemicalInput()` | `anyOfChemicalOutput()` |
+| 放射性化学品 | `anyOfRadioactiveChemicalInput()` | `anyOfRadioactiveChemicalOutput()` |
+| 热量 | `anyOfHeatInput()` | `anyOfHeatOutput()` |
+
+物品、流体、能量和上表三类端口的 `Input()`、`Output()`、`Ports()` 方法都可以把前缀 `anyOf` 简写为 `any`。例如 `anyHeatInput()` 等价于 `anyOfHeatInput()`，`anyItemPorts()` 等价于 `anyOfItemPorts()`。升级总线也有别名 `anyUpgradeBus()`。
+
 ##### 合并端口谓词
 
 以下方法分别返回同族输入和输出端口的并集。匹配按已注册的族 ID、方向和对应能力绑定收集可用于结构的端口，不按具体实现类或 ID 后缀判断；扩展 / 复合 / 联动端口只要声明匹配的族，也会被收集。Mekanism 自带端口仍需加载 Mekanism。
@@ -1164,12 +1191,15 @@ structure.portTierRequirements(byId)
 
 列表中的每项都必须满足，但不会分别占用一个端口：同一个端口可以满足多项兼容的需求。需要至少两个端口时仍应配合 `portRequirements`。Mekanism 未加载时仍能创建这些需求对象，但没有对应端口可满足它们，结构无法通过相应成型校验。
 
-##### Mekanism 等级与存在性快捷工厂
+##### 端口等级与存在性快捷工厂 {#mekanism-等级与存在性快捷工厂}
 
-以下六个方法在 `KubeJSApi` 和三个构建器 `MachineBuilderJS`、`MachineStructureBuilderJS`、`MachineStructureStageBuilderJS` 上均可调用，返回 `PortTierRequirementSpec`，不是方块谓词。带字符串参数的方法使用上表全部化学品等级，等级名不区分大小写且不去除空格；无参数方法只要求对应族、方向的端口存在。
+`KubeJSApi` 和三个构建器 `MachineBuilderJS`、`MachineStructureBuilderJS`、`MachineStructureStageBuilderJS` 都提供下表的快捷方法。返回值是 `PortTierRequirementSpec`，传给 `portTierRequirements(...)`，不能传给 `set(...)` 当方块谓词使用。带参数的方法按各自端口族的等级表解析；无参数方法只要求对应族和方向的端口存在。
 
 | 方法 | 等价的 `portTierRequirements` 项 |
 | --- | --- |
+| `itemInputTier(String id)` / `itemOutputTier(String id)` | `item_input_bus>=<tier>` / `item_output_bus>=<tier>` |
+| `fluidInputTier(String id)` / `fluidOutputTier(String id)` | `fluid_input_hatch>=<tier>` / `fluid_output_hatch>=<tier>` |
+| `energyInputTier(String id)` / `energyOutputTier(String id)` | `energy_input_hatch>=<tier>` / `energy_output_hatch>=<tier>` |
 | `chemicalInputTier(String id)` | `chemical_input_hatch>=<tier>` |
 | `chemicalOutputTier(String id)` | `chemical_output_hatch>=<tier>` |
 | `radioactiveChemicalInputTier()` | `radioactive_chemical_input_hatch` |
@@ -1183,7 +1213,7 @@ structure.portTierRequirements(api.chemicalInputTier("advanced"))
 // stage.portTierRequirements(stage.heatOutputTier())
 ```
 
-源码（`6f9d7070`）：[KubeJS 入口](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)、[共用表达式解析器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/definition/PortTiers.java)、[等级匹配规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpec.java)、[注册族解析与校验测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/test/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpecTest.java)。
+源码：[KubeJS 入口](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java)、[共用表达式解析器](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/definition/PortTiers.java)、[等级匹配规则](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpec.java)、[注册族解析与校验测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/test/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpecTest.java)。
 
 #### 配方输入输出
 
@@ -1601,6 +1631,10 @@ structure.set("L", api.levelSlot("example:coil"))
 
 #### 智能接口
 
+##### `smartInterfaceInput(String type, float value) → SmartInterfaceRequirement`
+
+固定值输入。`api.smartInterfaceInput("temperature", 10)` 等价于 `api.smartInterfaceInput("temperature", 10, 10)`；只有接口值等于 10 时才匹配。
+
 ##### `smartInterfaceInput(String type, float min, float max) → SmartInterfaceRequirement`
 
 - **参数表**：`type`（`String`）— 机器定义中的智能接口类型；`min`（`float`）— 最低输入值；`max`（`float`）— 最高输入值。
@@ -1691,7 +1725,7 @@ ctx.dataStorage().set("state", value)
 - `customRecipeIo` 只接受已经注册 codec 的类型，任意 JSON 并不会自动成为自定义 IO。
 - `dataValue` 的映射值也会递归转换；网络请求根对象必须是映射，不能直接发送单个数字或字符串。
 - `DataStorage.set(...)` 现在也接受支持的普通脚本值；只有需要显式构造类型包装或用于网络请求时才需要调用 `api.dataValue(...)`。
-- `smartInterfaceInput` 的 API 门面只有范围签名；固定值需求应使用相同的 `min` 和 `max`，或使用编程式配方构建器的固定值重载。
+- `api.smartInterfaceInput(type, value)` 要求固定值；允许一段范围时用 `api.smartInterfaceInput(type, min, max)`。
 :::
 
 #### `DataValue`
@@ -2736,7 +2770,7 @@ machine
 
 #### 端口谓词与等级快捷
 
-`MachineBuilderJS` 暴露下列工厂方法，可返回 `BlockPredicate` 或 `PortTierRequirementSpec`，供接受这些类型的结构配置调用使用。
+`MachineBuilderJS` 支持全部[共用端口谓词](#port-selectors)。下表也列出机器构建器上的等级工厂和 `smartInterfaceBlock()` 别名。
 
 | 方法 | 返回 | 描述 |
 | --- | --- | --- |
@@ -2746,8 +2780,8 @@ machine
 | `anyOfItemPorts()` / `anyOfFluidPorts()` / `anyOfEnergyPorts()` | `BlockPredicate` | 对应端口族的输入与输出并集。 |
 | `anyOfChemicalPorts()` / `anyOfRadioactiveChemicalPorts()` / `anyOfHeatPorts()` | `BlockPredicate` | Mekanism 化学品、放射性化学品或热量端口并集。 |
 | `anyOfUpgradeBus()` | `BlockPredicate` | 所有升级总线并集。 |
-| `anyOfPort(String...)` / `anyOfPort(api.machine.definition.BlockPredicate...)` | `BlockPredicate` | 指定端口的并集，后者接受另一种底层谓词；`Identifier...` 重载仅 Java 侧可用。 |
-| `parallelControllers()` | `BlockPredicate` | 内置并行控制器。工厂控制器谓词使用 `api.factoryController()`，机器构建器没有该方法。 |
+| `anyOfPort(String...)` | `BlockPredicate` | 指定端口的并集。 |
+| `parallelControllers()` / `factoryController()` | `BlockPredicate` | 分别匹配并行控制器和工厂控制器。 |
 | `smartInterfaceBlock()` / `smartInterface()` | `BlockPredicate` | 内置智能接口谓词。 |
 | `dataStorage()` | `BlockPredicate` | 内置数据存储谓词。 |
 | `itemInputTier(String)` / `itemOutputTier(String)` | `PortTierRequirementSpec` | 物品端口最低等级，完整可选值见[端口需求](#port-requirements)。 |
@@ -3091,8 +3125,8 @@ structure.mainStructure(stage => stage
 - **示例**：
 
 ```javascript
-structure.mainStructure(stage => stage.pattern("X").set("X", "minecraft:iron_block").controller("X"))
-       .expandStructure(stage => stage.pattern("XX").set("X", "minecraft:iron_block"))
+structure.mainStructure(stage => stage.pattern("CX").controller("C").set("X", "minecraft:iron_block"))
+       .expandStructure(stage => stage.pattern("CXX").controller("C").set("X", "minecraft:iron_block"))
 ```
 
 ##### `extension(BlockArray pattern) → MachineStructureBuilderJS`（Java 侧）
@@ -3133,7 +3167,7 @@ structure.extension(stage => stage.pattern("Y").set("Y", "minecraft:iron_block")
 
 #### 端口谓词与等级快捷
 
-`MachineStructureBuilderJS` 同样暴露一组与 `KubeJSInterfaceHelpers` 同名的端口谓词与等级工厂方法：
+`MachineStructureBuilderJS` 支持全部[共用端口谓词](#port-selectors)。下表列出常用谓词和等级工厂：
 
 | 方法 | 返回 | 描述 |
 | --- | --- | --- |
@@ -3151,8 +3185,6 @@ structure.extension(stage => stage.pattern("Y").set("Y", "minecraft:iron_block")
 | `anyOfHeatPorts()` | `BlockPredicate` | Mekanism 热量输入与输出端口并集。 |
 | `anyOfUpgradeBus()` | `BlockPredicate` | 所有升级总线并集。 |
 | `anyOfPort(String...)` | `BlockPredicate` | 指定端口 ID 列表的并集。 |
-| `anyOfPort(Identifier...)` | `BlockPredicate` | 同上，使用 `Identifier` 数组；标记 `@HideFromJS`，不是脚本入口。 |
-| `anyOfPort(api.machine.definition.BlockPredicate...)` | `BlockPredicate` | 使用底层定义谓词列表的并集，返回 `api.machine.BlockPredicate`。 |
 | `factoryController()` | `BlockPredicate` | 内置工厂控制器。 |
 | `parallelControllers()` | `BlockPredicate` | 所有并行控制器。 |
 | `smartInterface()` | `BlockPredicate` | 内置智能接口。 |
@@ -3329,7 +3361,7 @@ mainStructure(stage => stage.dynamicPattern(myDynamicPattern))
 
 #### 端口谓词与等级快捷
 
-阶段构建器提供端口并集、内置控制器谓词和端口等级工厂：
+阶段构建器也支持全部[共用端口谓词](#port-selectors)。下表列出常用谓词和等级工厂：
 
 | 方法 | 返回 | 描述 |
 | --- | --- | --- |
@@ -3339,7 +3371,7 @@ mainStructure(stage => stage.dynamicPattern(myDynamicPattern))
 | `anyOfItemPorts()` / `anyOfFluidPorts()` / `anyOfEnergyPorts()` | `BlockPredicate` | 对应端口族的输入与输出并集。 |
 | `anyOfChemicalPorts()` / `anyOfRadioactiveChemicalPorts()` / `anyOfHeatPorts()` | `BlockPredicate` | Mekanism 化学品、放射性化学品或热量端口并集。 |
 | `anyOfUpgradeBus()` | `BlockPredicate` | 所有升级总线并集。 |
-| `anyOfPort(String...)` / `anyOfPort(api.machine.definition.BlockPredicate...)` | `BlockPredicate` | 指定端口的并集 |
+| `anyOfPort(String...)` | `BlockPredicate` | 指定端口的并集。 |
 | `factoryController()` / `parallelControllers()` / `smartInterface()` | `BlockPredicate` | 内置控制器或智能接口谓词。 |
 | `itemInputTier(String)` / `itemOutputTier(String)` | `PortTierRequirementSpec` | 物品端口最低等级，完整可选值见[端口需求](#port-requirements)。 |
 | `fluidInputTier(String)` / `fluidOutputTier(String)` | `PortTierRequirementSpec` | 流体端口最低等级。 |
@@ -4485,13 +4517,7 @@ MMCREvents.startup(event => {
 
 ### `KubeJSInterfaceHelpers`
 
-> `cn.howxu.mmcr.compat.kubejs.KubeJSInterfaceHelpers` 是 KubeJS 端方块谓词、端口等级与智能接口需求的内部工厂。所有 `KubeJSApi` 中的同名方法、`MachineBuilderJS`/`MachineStructureBuilderJS`/`MachineStructureStageBuilderJS` 的端口谓词和等级工厂都委托到这里；普通业务脚本不需要直接调用。
-
-该类虽为 public 工厂，但没有全局 binding，普通脚本优先使用门面/构建器。它提供物品、流体、能量、化学品、放射性化学品、热量各族的输入/输出/合并谓词，升级总线谓词、`ports()`、`anyOfPort(String...)` / `anyOfPort(api.machine.definition.BlockPredicate...)`，以及一个明确抛异常的零参数 `anyOfPort()`。`anyOfPort(Identifier...)` 标记了 `@HideFromJS`，仅 Java 侧可用。还有 `factoryController`、`parallelControllers`、`smartInterface`、`dataStorage`、`networkInterface`、`port(String)` / `port(Identifier)`，十二个端口等级 / 存在性工厂，两个 `smartInterfaceInput` 重载（固定值、范围）和一个 `smartInterfaceOutput`。`convert(...)` 是私有方法，转换底层定义谓词为 `api.machine.BlockPredicate`。
-
-注意门面与构建器没有自动暴露 helper 的所有方法：例如门面只暴露 Mekanism 合并端口谓词，未提供 `anyOfChemicalInput`；机器构建器没有 `factoryController`，阶段构建器没有 `dataStorage`。
-
-helper 的 Mekanism 方向工厂完整名称为 `anyOfChemicalInput()` / `anyOfChemicalOutput()`、`anyOfRadioactiveChemicalInput()` / `anyOfRadioactiveChemicalOutput()`、`anyOfHeatInput()` / `anyOfHeatOutput()`，均返回底层 `BlockPredicate`。`port(String)` / `port(Identifier)` 构造单个端口谓词；`anyOfPort` 不能传空列表。构建器上的八个带等级参数工厂分别为 `itemInputTier`、`itemOutputTier`、`fluidInputTier`、`fluidOutputTier`、`energyInputTier`、`energyOutputTier`、`chemicalInputTier`、`chemicalOutputTier`；四个无参数工厂为 `radioactiveChemicalInputTier()`、`radioactiveChemicalOutputTier()`、`heatInputTier()`、`heatOutputTier()`，均返回 `PortTierRequirementSpec`。完整等级名与存在性语义见[端口等级与端口需求](#port-requirements)。
+`cn.howxu.mmcr.compat.kubejs.KubeJSInterfaceHelpers` 是内部工厂，没有全局绑定。脚本从 `event.getAPI()` 或三个构建器调用[端口选择器](#port-selectors)和[等级工厂](#port-requirements)即可，不需要加载这个类。
 
 ### `MachineRecipeFactory`
 

@@ -40,6 +40,8 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 
 主题方块是磨制黑石；不带命名空间的 `Identifier.parse("polished_blackstone")` 使用原版命名空间。并行上限为 32，但本例模式没有提供并行控制器条件，不能据此认为搭建后自动获得 32 并行。配方池显式绑定到 `DISTILLATION_TOWER`。
 
+本例在 Java 启动时就注册了三个结构阶段，MMCR 会自动识别，无须在机器定义里再开一个开关。如果 Java 只注册机器，而多阶段结构稍后由 KubeJS 注册，就要在上面的 `.build()` 前加上 [`.expandableStructure()`](../API/JavaAPI#machinedraft)。脚本用同一个机器 ID 注册结构，不需要再次注册机器。
+
 ## 三个完整结构阶段
 
 ```java

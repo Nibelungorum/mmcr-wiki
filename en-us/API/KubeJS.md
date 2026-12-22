@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
+This page is a consolidated reference for MMCR's KubeJS integration, targeting **Minecraft 26.1.2**, with commit [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b) as the source baseline. Examples use KubeJS/Rhino JavaScript syntax.
 
 MMCR's KubeJS API has three declaration windows: machine, tier, modifier, and screen text registration in startup scripts; structure and programmatic recipe registration during server script loading; and data-driven recipe registration in `ServerEvents.recipes`. Changes to startup declarations require a restart; server-side structures and recipes can be replaced during a resource reload. The client event lets you add JEI recipe descriptions and choose a page layout for each recipe pool.
 
@@ -941,6 +941,33 @@ structure.set("E", api.anyOfEnergyInput())
 structure.set("E", api.anyOfEnergyOutput())
 ```
 
+##### Selecting ports by ID, family, and direction {#port-selectors}
+
+`event.getAPI()` and the machine, structure, and stage builders all expose the same [port selectors](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/compat/kubejs/PortSelectorsJS.java). Each returns a `BlockPredicate`. Choose a selector based on what the structure position accepts:
+
+| Accepted blocks | Selector |
+| --- | --- |
+| One specific port | `api.port("item_input_bus")` |
+| Any of several specific ports | `api.anyOfPort("item_input_bus", "mmcr:item_output_bus")` |
+| Ports in a registered family with a specific direction | `api.anyOfPorts("mekanism:heat", api.recipeIO().INPUT)`; use `OUTPUT` for outputs. |
+| Factory controller, parallel controller, smart interface, data storage, or network interface | `factoryController()`, `parallelControllers()`, `smartInterface()`, `dataStorage()`, or `networkInterface()`, respectively. |
+
+Note the singular `anyOfPort` versus the plural `anyOfPorts`. `anyOfPort` takes one or more string IDs and throws `IllegalArgumentException` if called without arguments. Rhino cannot access `port(Identifier)`, `anyOfPort(Identifier...)`, or the `anyOfPort` overload that takes internal predicates. To combine different conditions, use `api.anyOf(...)`:
+
+```javascript
+structure.set("A", api.anyOf(api.block("minecraft:stone_bricks"), api.anyOfHeatInput()))
+```
+
+You can also match each Mekanism port family by direction:
+
+| Port family | Inputs only | Outputs only |
+| --- | --- | --- |
+| Chemical | `anyOfChemicalInput()` | `anyOfChemicalOutput()` |
+| Radioactive chemical | `anyOfRadioactiveChemicalInput()` | `anyOfRadioactiveChemicalOutput()` |
+| Heat | `anyOfHeatInput()` | `anyOfHeatOutput()` |
+
+For items, fluids, energy, and the three families above, you can shorten the `anyOf` prefix to `any` on methods ending in `Input()`, `Output()`, or `Ports()`. For example, `anyHeatInput()` is equivalent to `anyOfHeatInput()`, and `anyItemPorts()` to `anyOfItemPorts()`. The upgrade bus selector also has an alias: `anyUpgradeBus()`.
+
 ##### Combined Port Predicates
 
 Each method below returns the union of input and output ports in the same family. Matching collects ports available for structure use by registered family ID, direction, and corresponding capability binding, not by implementation class or ID suffix. Extension, composite, and integration ports with matching family declarations are included as well. Mekanism's own ports still require Mekanism to be loaded.
@@ -1164,12 +1191,15 @@ Tier comparisons use the detection tier declared by the family. Extension, compo
 
 Every entry in the list must be satisfied, but entries do not each reserve a separate port: one port can satisfy multiple compatible requirements. Use `portRequirements` as well when at least two ports are needed. These requirement objects can still be created when Mekanism is not loaded, but no matching ports will be available to satisfy them, so the structure cannot pass the corresponding formation checks.
 
-##### Mekanism Tier and Presence Factory Shortcuts
+##### Port Tier and Presence Shortcuts {#mekanism-tier-and-presence-factory-shortcuts}
 
-The following six methods are available on `KubeJSApi` and all three builders: `MachineBuilderJS`, `MachineStructureBuilderJS`, and `MachineStructureStageBuilderJS`. They return `PortTierRequirementSpec`, not block predicates. Methods with string parameters accept all chemical tiers in the table above; tier names are case-insensitive, and spaces are not trimmed. Methods without parameters require only that a port of the corresponding family and direction exists.
+`KubeJSApi`, `MachineBuilderJS`, `MachineStructureBuilderJS`, and `MachineStructureStageBuilderJS` all provide the shortcuts below. They return a `PortTierRequirementSpec`. Pass it to `portTierRequirements(...)`, not to `set(...)` as a block predicate. Methods with a string argument use the tier names for that port family. No-argument methods only require a port of the specified family and direction to be present.
 
 | Method | Equivalent `portTierRequirements` entry |
 | --- | --- |
+| `itemInputTier(String id)` / `itemOutputTier(String id)` | `item_input_bus>=<tier>` / `item_output_bus>=<tier>` |
+| `fluidInputTier(String id)` / `fluidOutputTier(String id)` | `fluid_input_hatch>=<tier>` / `fluid_output_hatch>=<tier>` |
+| `energyInputTier(String id)` / `energyOutputTier(String id)` | `energy_input_hatch>=<tier>` / `energy_output_hatch>=<tier>` |
 | `chemicalInputTier(String id)` | `chemical_input_hatch>=<tier>` |
 | `chemicalOutputTier(String id)` | `chemical_output_hatch>=<tier>` |
 | `radioactiveChemicalInputTier()` | `radioactive_chemical_input_hatch` |
@@ -1183,7 +1213,7 @@ structure.portTierRequirements(api.chemicalInputTier("advanced"))
 // stage.portTierRequirements(stage.heatOutputTier())
 ```
 
-Source (`6f9d7070`): [KubeJS entry point](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java), [Shared expression parser](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/definition/PortTiers.java), [Tier matching rules](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpec.java), [Registered family parsing and validation tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/test/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpecTest.java).
+Source: [KubeJS entry point](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/compat/kubejs/KubeJSApi.java), [Shared expression parser](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/definition/PortTiers.java), [Tier matching rules](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/main/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpec.java), [Registered family parsing and validation tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6f9d7070dcbddbd7556da6f0b8c56ff9a1814187/src/test/java/cn/howxu/mmcr/api/machine/PortTierRequirementSpecTest.java).
 
 #### Recipe Inputs and Outputs
 
@@ -1601,6 +1631,10 @@ structure.set("L", api.levelSlot("example:coil"))
 
 #### Smart Interfaces
 
+##### `smartInterfaceInput(String type, float value) → SmartInterfaceRequirement`
+
+Requires an exact value. `api.smartInterfaceInput("temperature", 10)` is equivalent to `api.smartInterfaceInput("temperature", 10, 10)` and matches only when the interface value is 10.
+
 ##### `smartInterfaceInput(String type, float min, float max) → SmartInterfaceRequirement`
 
 - **Parameters**: `type` (`String`) — smart interface type in the machine definition; `min` (`float`) — minimum input value; `max` (`float`) — maximum input value.
@@ -1691,7 +1725,7 @@ ctx.dataStorage().set("state", value)
 - `customRecipeIo` accepts only types with registered codecs; arbitrary JSON does not automatically become custom IO.
 - Map values in `dataValue` are also converted recursively; the root object of a network request must be a map, so a single number or string cannot be sent directly.
 - `DataStorage.set(...)` now also accepts supported plain script values; call `api.dataValue(...)` only when you need an explicit typed wrapper or a value for a network request.
-- The API facade's `smartInterfaceInput` has only a range signature; for a fixed-value requirement, use equal `min` and `max` values or the programmatic recipe builder's fixed-value overload.
+- Use `api.smartInterfaceInput(type, value)` for an exact value or `api.smartInterfaceInput(type, min, max)` for a range.
 :::
 
 #### `DataValue`
@@ -2736,7 +2770,7 @@ machine
 
 #### Port Predicate and Tier Shortcuts
 
-`MachineBuilderJS` exposes the following factory methods, which return a `BlockPredicate` or `PortTierRequirementSpec` for use in structure configuration calls that accept these types.
+`MachineBuilderJS` supports all [shared port selectors](#port-selectors). The table also lists the machine builder's tier factories and its `smartInterfaceBlock()` alias.
 
 | Method | Returns | Description |
 | --- | --- | --- |
@@ -2746,8 +2780,8 @@ machine
 | `anyOfItemPorts()` / `anyOfFluidPorts()` / `anyOfEnergyPorts()` | `BlockPredicate` | Union of inputs and outputs in the corresponding port family. |
 | `anyOfChemicalPorts()` / `anyOfRadioactiveChemicalPorts()` / `anyOfHeatPorts()` | `BlockPredicate` | Union of Mekanism chemical, radioactive chemical, or heat ports. |
 | `anyOfUpgradeBus()` | `BlockPredicate` | Union of all upgrade buses. |
-| `anyOfPort(String...)` / `anyOfPort(api.machine.definition.BlockPredicate...)` | `BlockPredicate` | Union of the specified ports; the latter accepts another underlying predicate type. The `Identifier...` overload is Java-only. |
-| `parallelControllers()` | `BlockPredicate` | Built-in parallel controllers. For the factory controller predicate, use `api.factoryController()`; the machine builder does not have that method. |
+| `anyOfPort(String...)` | `BlockPredicate` | Matches any of the specified ports. |
+| `parallelControllers()` / `factoryController()` | `BlockPredicate` | Matches parallel controllers or the factory controller, respectively. |
 | `smartInterfaceBlock()` / `smartInterface()` | `BlockPredicate` | Built-in smart interface predicate. |
 | `dataStorage()` | `BlockPredicate` | Built-in data storage predicate. |
 | `itemInputTier(String)` / `itemOutputTier(String)` | `PortTierRequirementSpec` | Minimum item port tier; see [Port Requirements](#port-requirements) for all available values. |
@@ -3091,8 +3125,8 @@ structure.mainStructure(stage => stage
 - **Example**:
 
 ```javascript
-structure.mainStructure(stage => stage.pattern("X").set("X", "minecraft:iron_block").controller("X"))
-       .expandStructure(stage => stage.pattern("XX").set("X", "minecraft:iron_block"))
+structure.mainStructure(stage => stage.pattern("CX").controller("C").set("X", "minecraft:iron_block"))
+       .expandStructure(stage => stage.pattern("CXX").controller("C").set("X", "minecraft:iron_block"))
 ```
 
 ##### `extension(BlockArray pattern) → MachineStructureBuilderJS` (Java Side)
@@ -3133,7 +3167,7 @@ structure.extension(stage => stage.pattern("Y").set("Y", "minecraft:iron_block")
 
 #### Port Predicate and Tier Shortcuts
 
-`MachineStructureBuilderJS` also exposes port predicate and tier factory methods with the same names as those in `KubeJSInterfaceHelpers`:
+`MachineStructureBuilderJS` supports all [shared port selectors](#port-selectors). The table lists common predicates and tier factories:
 
 | Method | Returns | Description |
 | --- | --- | --- |
@@ -3151,8 +3185,6 @@ structure.extension(stage => stage.pattern("Y").set("Y", "minecraft:iron_block")
 | `anyOfHeatPorts()` | `BlockPredicate` | Union of Mekanism heat input and output ports. |
 | `anyOfUpgradeBus()` | `BlockPredicate` | Union of all upgrade buses. |
 | `anyOfPort(String...)` | `BlockPredicate` | Union of the specified list of port IDs. |
-| `anyOfPort(Identifier...)` | `BlockPredicate` | Same as above, using an `Identifier` array; marked `@HideFromJS`, so it is not a script entry point. |
-| `anyOfPort(api.machine.definition.BlockPredicate...)` | `BlockPredicate` | Union of a list of underlying definition predicates; returns `api.machine.BlockPredicate`. |
 | `factoryController()` | `BlockPredicate` | Built-in factory controller. |
 | `parallelControllers()` | `BlockPredicate` | All parallel controllers. |
 | `smartInterface()` | `BlockPredicate` | Built-in smart interface. |
@@ -3329,7 +3361,7 @@ mainStructure(stage => stage.dynamicPattern(myDynamicPattern))
 
 #### Port Predicate and Tier Shortcuts
 
-The stage builder provides port unions, built-in controller predicates, and port tier factories:
+The stage builder also supports all [shared port selectors](#port-selectors). The table lists common predicates and tier factories:
 
 | Method | Returns | Description |
 | --- | --- | --- |
@@ -3339,7 +3371,7 @@ The stage builder provides port unions, built-in controller predicates, and port
 | `anyOfItemPorts()` / `anyOfFluidPorts()` / `anyOfEnergyPorts()` | `BlockPredicate` | Union of inputs and outputs in the corresponding port family. |
 | `anyOfChemicalPorts()` / `anyOfRadioactiveChemicalPorts()` / `anyOfHeatPorts()` | `BlockPredicate` | Union of Mekanism chemical, radioactive chemical, or heat ports. |
 | `anyOfUpgradeBus()` | `BlockPredicate` | Union of all upgrade buses. |
-| `anyOfPort(String...)` / `anyOfPort(api.machine.definition.BlockPredicate...)` | `BlockPredicate` | Union of the specified ports. |
+| `anyOfPort(String...)` | `BlockPredicate` | Matches any of the specified ports. |
 | `factoryController()` / `parallelControllers()` / `smartInterface()` | `BlockPredicate` | Built-in controller or smart interface predicates. |
 | `itemInputTier(String)` / `itemOutputTier(String)` | `PortTierRequirementSpec` | Minimum item port tier; see [Port Requirements](#port-requirements) for all available values. |
 | `fluidInputTier(String)` / `fluidOutputTier(String)` | `PortTierRequirementSpec` | Minimum fluid port tier. |
@@ -4485,13 +4517,7 @@ MMCREvents.startup(event => {
 
 ### `KubeJSInterfaceHelpers`
 
-> `cn.howxu.mmcr.compat.kubejs.KubeJSInterfaceHelpers` is the internal KubeJS-side factory for block predicates, port tiers, and smart interface requirements. All same-name methods in `KubeJSApi`, along with the port predicate and tier factories in `MachineBuilderJS`/`MachineStructureBuilderJS`/`MachineStructureStageBuilderJS`, delegate here; regular scripts do not need to call it directly.
-
-Although this class is a public factory, it has no global binding; regular scripts should prefer the facade/builders. It provides input/output/combined predicates for items, fluids, energy, chemicals, radioactive chemicals, and heat; upgrade bus predicates; `ports()`; `anyOfPort(String...)` / `anyOfPort(api.machine.definition.BlockPredicate...)`; and a zero-argument `anyOfPort()` that explicitly throws. `anyOfPort(Identifier...)` is marked `@HideFromJS` and is Java-only. It also provides `factoryController`, `parallelControllers`, `smartInterface`, `dataStorage`, `networkInterface`, `port(String)` / `port(Identifier)`, twelve port tier / presence factories, two `smartInterfaceInput` overloads (fixed value and range), and one `smartInterfaceOutput`. The private `convert(...)` method converts underlying definition predicates to `api.machine.BlockPredicate`.
-
-The facade and builders do not automatically expose every helper method: for example, the facade only exposes combined Mekanism port predicates, not `anyOfChemicalInput`; the machine builder has no `factoryController`, and the stage builder has no `dataStorage`.
-
-The helper's direction-specific Mekanism factories are named `anyOfChemicalInput()` / `anyOfChemicalOutput()`, `anyOfRadioactiveChemicalInput()` / `anyOfRadioactiveChemicalOutput()`, and `anyOfHeatInput()` / `anyOfHeatOutput()`; all return the underlying `BlockPredicate`. `port(String)` / `port(Identifier)` construct a single port predicate; `anyOfPort` does not accept an empty list. The eight builder factories with tier parameters are `itemInputTier`, `itemOutputTier`, `fluidInputTier`, `fluidOutputTier`, `energyInputTier`, `energyOutputTier`, `chemicalInputTier`, and `chemicalOutputTier`; the four no-argument factories are `radioactiveChemicalInputTier()`, `radioactiveChemicalOutputTier()`, `heatInputTier()`, and `heatOutputTier()`. All return `PortTierRequirementSpec`. See [Port Tiers and Port Requirements](#port-requirements) for full tier names and presence semantics.
+`cn.howxu.mmcr.compat.kubejs.KubeJSInterfaceHelpers` is an internal factory with no global binding. Scripts can call the [port selectors](#port-selectors) and [tier factories](#port-requirements) on `event.getAPI()` or any of the three builders without loading this class.
 
 ### `MachineRecipeFactory`
 

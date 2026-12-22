@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b)。
 
 ## 包路径与边界
 
@@ -308,6 +308,8 @@ public static String formatForSlot(long value, int scale, String unit);
 ```java
 MachineDraft displayNameKey(String key);
 MachineDraft recipePool(Identifier... ids);
+MachineDraft expandableStructure();
+MachineDraft expandableStructure(boolean enabled);
 MachineDraft controller(Consumer<ControllerOptions> configure);
 MachineDraft appearance(Consumer<AppearanceOptions> configure);
 MachineDraft factory(Consumer<FactoryOptions> configure);
@@ -344,6 +346,7 @@ MachineSpec build();
 | --- | --- |
 | `displayNameKey` | 本地化键；不设置时使用 `machine.<namespace>.<path>`。 |
 | `recipePool` | 有序、非空、无重复的配方池列表；不设置时仅使用机器 ID。每条配方仍只属于一个池。 |
+| `expandableStructure` | 允许稍后注册多阶段结构，例如 Java 注册机器、KubeJS 注册结构。无参等价于传 `true`，默认 `false`。启动时已提供多阶段结构的机器会自动启用扩展，显式传 `false` 不会关闭自动识别。 |
 | `controller` / `appearance` / `factory` | 每次传入新选项构建器并自动构建，重复调用会替换相应规格。 |
 | `recipeBehavior` / `tickBehavior` | 选择当前行为模式；后一次模式配置可替换前一次。顶层 `preServerTick` / `postServerTick` 只适用于配方模式；若同时配置了 `RecipeHooks` 内的同名钩子，以顶层配置为准。|
 | `maxParallelism` / `maxParallelAmount` | 均须正数；前者在最终声明构建时校验，后者在设置时校验。 |
@@ -357,9 +360,19 @@ MachineSpec build();
 
 默认：普通机器 `NORMAL`；并行上限 `1L`、并行数量 `1`；并行、修饰符、多线程、接口共享均关闭；网络关闭；默认配方行为；失败模式 `STILL`；声音未设置。`HOST` 必须声明至少一个接受模块，其他角色不能声明接受模块，否则构建抛 `IllegalStateException`。不要在线程间共享草稿。
 
+例如，附属只注册机器，把多阶段结构留给 `MMCREvents.server` 脚本：
+
+```java
+// RegisterMachineDefinitionsEvent event
+var id = Identifier.parse("example:distillation_tower");
+event.registerMachine(id, machine -> machine.expandableStructure());
+```
+
+脚本用 `event.createStructure("example:distillation_tower")` 创建同名结构，再调用 `mainStructure(...)` 和 `expandStructure(...)`，不需要 Java 提供占位结构。若启动时既没有声明扩展能力，也没有可供自动识别的多阶段结构，运行时加载多个阶段会抛出 `IllegalArgumentException`。对照[完全由 Java 注册的蒸馏塔](../JavaAPI/distillation-tower)。
+
 顶层 pre/post 钩子已存在时配置 tick 模式会失败；当前为 tick 模式时添加顶层 pre/post 钩子也会失败。不能把这一限制扩写为“两个模式的配置方法在任何调用顺序下都互相抛错”。
 
-源码：[公共签名](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/machine/MachineDraft.java)、[底层构建和默认值](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/machine/definition/MachineBuilder.java)。
+源码：[公共签名](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/publicapi/machine/MachineDraft.java)、[底层构建和默认值](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/api/machine/definition/MachineBuilder.java)。
 
 ### `MachineSpec`
 
@@ -370,6 +383,7 @@ Identifier id();
 List<Identifier> recipePoolIds();
 Identifier recipePoolId();
 String displayNameKey();
+boolean expandableStructure();
 ControllerOptions.View controller();
 AppearanceOptions.View appearance();
 FactoryOptions.View factory();
@@ -407,7 +421,7 @@ boolean hasPostServerTick();
 boolean hasServerTick();
 ```
 
-`recipePoolId()` 返回有序池列表的第一个 ID。`recipeHooks()` 与 `tickHooks()` 区分实际行为模式；存在性标志反映是否真正配置了回调，显式空回调也算已配置。结构通过 `StructureSpec` 单独声明，这里没有旧模式数组字段。
+`recipePoolId()` 返回有序池列表的第一个 ID。`recipeHooks()` 与 `tickHooks()` 区分实际行为模式；存在性标志反映是否真正配置了回调，显式空回调也算已配置。结构通过 `StructureSpec` 单独声明。`expandableStructure()` 只返回草稿上显式设置的标志，不能用它判断最终结构是否有多个阶段。
 
 ### `MachineKind`
 
@@ -1179,6 +1193,28 @@ float maxValue();
 
 需求接口不是外部直接实现的扩展点；自定义需求使用下文 `RequirementExtension` 注册，取得库生成的 `RequirementKind`，再调用 `Requirements.extension`。
 
+### Mekanism 化学品与热量需求 {#mekanism-requirements}
+
+Mekanism 联动加载后，附属可用 `instanceof` 从 `RequirementSpec` 读取这两种公共视图，无须导入 Mekanism 的实现类。
+
+```java
+// ChemicalRequirementSpec extends RequirementSpec
+Optional<Identifier> chemicalId();
+Optional<Identifier> chemicalTagId();
+long amount();
+float chance();
+float consumeChance();
+
+// HeatRequirementSpec extends RequirementSpec
+double value();
+boolean minimumTemperature();
+```
+
+- 化学品：两个 ID 恰有一个有值。精确输入和所有输出读 `chemicalId()`；标签输入读 `chemicalTagId()`。后者是材料标签，不是 `tags()` 返回的端口路由标签。`amount()` 是并行缩放和概率抽样前的数量；输入消耗概率读 `consumeChance()`，输出产生概率读 `chance()`。
+- 热量：`minimumTemperature()` 为 `true` 时，`value()` 是最低温度，只检查、不消耗热量；为 `false` 时，`value()` 是并行缩放前每 tick 的热量输出。
+
+在 `beforeStart` 回调中，`ctx.recipe().requirements()` 读配方声明，`ctx.requirements()` 读应用修饰符后的本次需求。两种视图在 `copy()` 后仍保留各自的类型。例如配方声明输入 500 单位化学品，输入量乘以 0.5 后，后者的 `amount()` 返回 250。见[配方启动视图测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/test/java/cn/howxu/mmcr/compat/mekanism/MekanismRecipeHandlerTest.java)。
+
 ### 环境需求 {#environment-requirements}
 
 维度、群系、坐标、天气和时间决定配方**能否启动**。不同需求必须同时满足。它们的方向是 `INPUT`，但不消耗资源、不需要端口，也不增加同优先级配方的输入条目计数。已扣料的批次不会因天气或时间变化而中断；下一批重新判断。`beforeStart` 新增的环境需求也必须在扣料前通过检查。
@@ -1640,7 +1676,7 @@ void cancel();
 boolean cancelled();
 ```
 
-启动输入消耗前可调整本次执行；不会改写已注册配方。时长必须正数。精确输入替换只改第一个数量等于 expected 且 ingredient 仅解析为指定物品的输入，不会把包含多物品的标签输入也替换。
+启动输入消耗前可调整本次执行；不会改写已注册配方。读取化学品数量、温度或热量时，见 [Mekanism 需求视图](#mekanism-requirements)。时长必须正数。精确输入替换只改第一个数量等于 expected 且 ingredient 仅解析为指定物品的输入。
 
 `setRequirements` 通过输出注册表重新推导输出，不再只支持内置物品/流体。修改前会检查当前每项输出能否经“输出 → 需求 → 输出”无损往返，输出类型、资源数量和概率等必须保留；任一项不能重建时抛 `IllegalStateException`。注册了扩展输出类型不代表一定支持往返转换，不能假定它会自动重建所有扩展输出。`replaceExactItemInputCount` 最终也调用该方法，受同一限制。
 

@@ -40,6 +40,8 @@ public static void registerDefinitions(RegisterMachineDefinitionsEvent event) {
 
 The theme block is polished blackstone; `Identifier.parse("polished_blackstone")` without a namespace uses the vanilla namespace. The parallelism limit is 32, but this example pattern provides no parallel controller condition, so constructing it does not automatically provide 32-way parallelism. The recipe pool is explicitly bound to `DISTILLATION_TOWER`.
 
+In this example, Java registers all three stages at startup, so MMCR detects them automatically. If Java registers only the machine and KubeJS supplies the stages later, add [`.expandableStructure()`](../API/JavaAPI#machinedraft) before `.build()` above. The script registers the structure under the same machine ID. It does not need to register the machine again.
+
 ## Three Complete Structure Stages
 
 ```java

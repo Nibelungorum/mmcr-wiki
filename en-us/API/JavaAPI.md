@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`6958be1c3`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/6958be1c356961684faa22057ce16a40cd6b4245/gradle.properties) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -308,6 +308,8 @@ Provided by `Machines.machine(id)` or a machine definition event callback.
 ```java
 MachineDraft displayNameKey(String key);
 MachineDraft recipePool(Identifier... ids);
+MachineDraft expandableStructure();
+MachineDraft expandableStructure(boolean enabled);
 MachineDraft controller(Consumer<ControllerOptions> configure);
 MachineDraft appearance(Consumer<AppearanceOptions> configure);
 MachineDraft factory(Consumer<FactoryOptions> configure);
@@ -344,6 +346,7 @@ MachineSpec build();
 | --- | --- |
 | `displayNameKey` | Localization key; `machine.<namespace>.<path>` is used when not set. |
 | `recipePool` | An ordered, non-empty, non-duplicate list of recipe pools; only machine ID is used when not set. Each recipe still belongs to only one pool. |
+| `expandableStructure` | Allows a multi-stage structure to be registered later, for example by KubeJS. Defaults to `false`; calling it without arguments is equivalent to passing `true`. MMCR automatically enables expansion if the structure supplied at startup has multiple stages. Passing `false` does not override that detection. |
 | `controller` / `appearance` / `factory` | Each time a new option builder is passed in and built automatically, repeated calls will replace the corresponding specifications. |
 | `recipeBehavior` / `tickBehavior` | Select the current behavior mode; the latter mode configuration can replace the previous one. Top-level `preServerTick` and `postServerTick` hooks only work in recipe mode and override the corresponding hooks configured through `RecipeHooks`. For the difference between passing a callback and passing a factory, see [Using custom classes as hook callbacks](#using-custom-classes-as-hook-callbacks). |
 | `maxParallelism` / `maxParallelAmount` | Both must be positive; the former is validated when the final declaration is built, and the latter when set. |
@@ -357,9 +360,19 @@ MachineSpec build();
 
 Defaults: machine role `NORMAL`; maximum parallelism `1L`, parallel count `1`; parallelism, modifiers, multithreading, interface sharing, and networking disabled; default recipe behavior; failure mode `STILL`; no sounds set. `HOST` must declare at least one accepted module, and other roles cannot declare accepted modules; otherwise, building throws `IllegalStateException`. Do not share drafts between threads.
 
+For example, an add-on can register just the machine and leave the multi-stage structure to an `MMCREvents.server` script:
+
+```java
+// RegisterMachineDefinitionsEvent event
+var id = Identifier.parse("example:distillation_tower");
+event.registerMachine(id, machine -> machine.expandableStructure());
+```
+
+The script calls `event.createStructure("example:distillation_tower")`, then `mainStructure(...)` and `expandStructure(...)`. Java does not need to supply a placeholder structure. If expansion was neither declared nor detected at startup, loading multiple stages at runtime throws `IllegalArgumentException`. Compare the [distillation tower registered entirely in Java](../JavaAPI/distillation-tower).
+
 Configuring tick mode will fail when the top-level pre/post hook already exists; adding a top-level pre/post hook will also fail when the current tick mode is in place. This restriction cannot be extended to "the configuration methods of the two modes will throw errors in each other in any calling order."
 
-Source code: [public signatures](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/publicapi/machine/MachineDraft.java), [underlying builder and defaults](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/f234477b/src/main/java/cn/howxu/mmcr/api/machine/definition/MachineBuilder.java).
+Source code: [public signatures](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/publicapi/machine/MachineDraft.java), [underlying builder and defaults](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/main/java/cn/howxu/mmcr/api/machine/definition/MachineBuilder.java).
 
 ### `MachineSpec`
 
@@ -370,6 +383,7 @@ Identifier id();
 List<Identifier> recipePoolIds();
 Identifier recipePoolId();
 String displayNameKey();
+boolean expandableStructure();
 ControllerOptions.View controller();
 AppearanceOptions.View appearance();
 FactoryOptions.View factory();
@@ -407,7 +421,7 @@ boolean hasPostServerTick();
 boolean hasServerTick();
 ```
 
-`recipePoolId()` returns the first ID in the ordered pool list. `recipeHooks()` and `tickHooks()` distinguish the actual behavior mode; presence flags indicate whether callbacks are configured, and an explicitly empty callback also counts as configured. Structures are declared separately via `StructureSpec`; there are no legacy pattern array fields here.
+`recipePoolId()` returns the first ID in the ordered pool list. `recipeHooks()` and `tickHooks()` distinguish the actual behavior mode; presence flags indicate whether callbacks are configured, and an explicitly empty callback also counts as configured. Structures are declared separately via `StructureSpec`. `expandableStructure()` reports only the flag set on the draft. It does not tell you whether the final structure has multiple stages.
 
 ### `MachineKind`
 
@@ -1179,6 +1193,28 @@ float maxValue();
 
 The requirement interface is not an extension point directly implemented externally; custom requirements are registered using `RequirementExtension` below, obtain the `RequirementKind` generated by the library, and then call `Requirements.extension`.
 
+### Mekanism chemical and heat requirements {#mekanism-requirements}
+
+When the Mekanism integration is loaded, add-ons can use `instanceof` to identify these two public `RequirementSpec` views without importing Mekanism implementation classes.
+
+```java
+// ChemicalRequirementSpec extends RequirementSpec
+Optional<Identifier> chemicalId();
+Optional<Identifier> chemicalTagId();
+long amount();
+float chance();
+float consumeChance();
+
+// HeatRequirementSpec extends RequirementSpec
+double value();
+boolean minimumTemperature();
+```
+
+- **Chemicals:** Exactly one ID is present. Use `chemicalId()` for exact inputs and all outputs, or `chemicalTagId()` for tagged inputs. The latter identifies a material tag, distinct from the port routing tags returned by `tags()`. `amount()` gives the quantity before parallel scaling and probability sampling. `consumeChance()` gives the input consumption probability, and `chance()` gives the output production probability.
+- **Heat:** If `minimumTemperature()` is `true`, `value()` is the minimum temperature. Checking it consumes no heat. Otherwise, `value()` is the heat output per tick before parallel scaling.
+
+In a `beforeStart` callback, `ctx.recipe().requirements()` returns the original recipe declarations, while `ctx.requirements()` returns the requirements for this run after modifiers have been applied. Both views retain their types after `copy()`. For example, if a recipe declares 500 units of chemical input and a modifier multiplies that amount by 0.5, `amount()` on the modified requirement returns 250. See the [recipe start view tests](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/8f64dbebc/src/test/java/cn/howxu/mmcr/compat/mekanism/MekanismRecipeHandlerTest.java).
+
 ### Environment requirements {#environment-requirements}
 
 Dimension, biome, position, weather, and time determine **whether a recipe can start**. All requirements must pass. They use the `INPUT` direction but consume no resources, require no ports, and do not count toward the input total used to break priority ties. Once the machine has consumed the inputs, a change in weather or time does not interrupt the batch. The next batch checks the conditions again. Any environment requirements added in `beforeStart` must also pass before the machine consumes the inputs.
@@ -1640,7 +1676,7 @@ void cancel();
 boolean cancelled();
 ```
 
-The current execution can be adjusted before inputs are consumed; registered recipes are not changed. Duration must be positive. Exact input replacement changes only the first input whose quantity equals expected and whose ingredient resolves exclusively to the specified item. It does not replace tag inputs that include multiple items.
+You can adjust the current run before inputs are consumed without changing the registered recipe. To read chemical amounts, temperature, or heat, see [Mekanism requirement views](#mekanism-requirements). Duration must be positive. Exact input replacement changes only the first input whose quantity equals `expected` and whose ingredient resolves exclusively to the specified item.
 
 `setRequirements` re-derives outputs through the output registry and is no longer limited to built-in items/fluids. Before applying changes, it checks whether every current output can make a lossless round trip through "output → requirement → output", preserving its output type, resource quantity, chance, and other information. If any output cannot be rebuilt, it throws `IllegalStateException`. Registering an extension output type does not guarantee round-trip support; do not assume all extension outputs can be rebuilt automatically. `replaceExactItemInputCount` ultimately calls this method and has the same restriction.
 

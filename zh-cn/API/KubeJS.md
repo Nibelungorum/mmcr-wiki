@@ -4,7 +4,7 @@ title: KubeJS API
 
 # KubeJS API
 
-本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
+本页是 MMCR 的 KubeJS 集成层的集中参考，固定对应 **Minecraft 26.1.2**，源码基线为提交 [`0b50ac552`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/0b50ac5526bfc310a94d004b728eb1d1191c60ac)。示例使用 KubeJS/Rhino 的 JavaScript 写法。
 
 MMCR 的 KubeJS API 分为三个声明窗口：启动脚本中的机器、等级、修饰符和屏幕文本注册；服务端脚本加载中的结构与编程式配方注册；`ServerEvents.recipes` 中的数据驱动配方注册。启动声明修改后需要重启；服务端结构与配方可随资源重载替换。客户端事件可注册 JEI 配方说明，也可按配方池选择页面布局。
 

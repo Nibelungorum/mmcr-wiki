@@ -5,7 +5,7 @@ order: 0
 
 # API Reference
 
-This section is based on MMCR source commit [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b) for Minecraft **26.1.2**. It documents the signatures, parameter constraints, execution semantics, and examples for the Java public API and KubeJS integration layer.
+This section is based on MMCR source commit [`0b50ac552`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/0b50ac5526bfc310a94d004b728eb1d1191c60ac) for Minecraft **26.1.2**. It documents the signatures, parameter constraints, execution semantics, and examples for the Java public API and KubeJS integration layer.
 
 Java development uses **Java 25**, and the public API is located in `cn.howxu.mmcr.publicapi`. The script facade also returns underlying implementation objects, so the type names of the Java public interfaces cannot be applied directly.
 

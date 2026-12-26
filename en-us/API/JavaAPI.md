@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java Public API Reference
 
-This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b) as the source baseline.
+This page lists the Java public layer's entry points, declarations, runtime views, and extension contracts for **Minecraft 26.1.2**, with commit [`0b50ac552`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/0b50ac5526bfc310a94d004b728eb1d1191c60ac) as the source baseline.
 
 ## Package paths and boundaries
 
@@ -1776,6 +1776,85 @@ List<OutputView> outputs();
 `RecipeView.priority()` returns the recipe search priority; smaller values are tried first. At equal priority, recipes with more input requirement entries (excluding level, stage, and environment requirements) come first, followed by recipe ID in ascending order.
 
 `runtimeRequirements` and `runtimeMachineOutputs` generate execution values with modifiers applied; do not confuse them with the original declaration lists. `RecipeExecutionView` comes from the recipe start context snapshot and contains the results of adjustments made by that callback.
+
+### `MachineRuntime`: Querying a machine by controller position {#machine-runtime}
+
+If your add-on knows the controller's position, it can query the machine directly on the server. You don't need a behavior callback or a player viewing the controller screen.
+
+```java
+public static Optional<MachineRuntimeSnapshot> query(ServerLevel level, BlockPos pos);
+public static Optional<List<MachinePortSnapshot>> queryPorts(ServerLevel level, BlockPos pos);
+public static Optional<MachineIoSnapshot> queryIo(ServerLevel level, BlockPos pos);
+```
+
+Call all three methods on the main server thread. Calling them from another thread throws `IllegalStateException`. Pass the controller's position as `pos`, not a port's position. If the chunk is unloaded, the position has no controller, or the controller has been removed, the methods return `Optional.empty()` without loading the chunk.
+
+Each query returns a read-only snapshot with immutable lists. If a port's contents change, query again to see the new values, even within the same tick. If you only need recipe progress, use `query()` to avoid reading port contents.
+
+#### Machine state and execution lanes
+
+```java
+public record MachineRuntimeSnapshot(@Nullable Identifier machineId, boolean formed, boolean active,
+        boolean redstonePaused, int matchedStage, @Nullable RuntimeFailure failure,
+        List<MachineLaneSnapshot> lanes) {}
+
+public record MachineLaneSnapshot(String laneId, @Nullable Identifier recipeId, int tick, int totalTick,
+        long parallelism, @Nullable RuntimeFailure failure) {}
+```
+
+`formed()` tells you whether the structure has formed, and `active()` tells you whether the machine is running. Check `redstonePaused()` for a redstone pause and `matchedStage()` for the structure stage that matched. The controller and each lane report their own `failure()`. To diagnose a stalled recipe, check the lane running it.
+
+When the structure has formed and its entire area is loaded, a standard recipe machine has one `base` lane. A factory reports the recipe, progress, and parallelism of each actual lane. An idle lane has a `null` `recipeId()` and zero progress. The lane list is empty for tick-only machines, unformed structures, and structures whose area is only partially loaded.
+
+```java
+// level is a ServerLevel; controllerPos is the controller's BlockPos.
+MachineRuntime.query(level, controllerPos).ifPresent(machine -> {
+    for (var lane : machine.lanes()) {
+        if (lane.recipeId() == null) continue;
+        System.out.printf("%s: %s %d/%d ticks, x%d%n",
+                lane.laneId(), lane.recipeId(), lane.tick(), lane.totalTick(), lane.parallelism());
+    }
+});
+```
+
+#### `queryPorts`: Port and slot details
+
+```java
+public record MachinePortSnapshot(BlockPos position, IoDirection direction, Identifier type,
+        List<String> tags, String unit, boolean readable, List<MachineStorageSnapshot> storages,
+        @Nullable HeatState heat) {}
+
+public record MachineStorageSnapshot(int index, @Nullable Identifier resourceId,
+        long amount, @Nullable Long capacity) {}
+```
+
+`queryPorts()` returns ports in binding order. Each record represents one capability and direction at a single position, so a combined port can have several records at the same coordinates. Each query counts a shared storage slot only once per direction.
+
+| Query result | Meaning |
+| --- | --- |
+| `Optional.empty()` | No loaded controller was found. |
+| An `Optional` containing an empty list | The controller exists, but the structure has not formed, its area is not fully loaded, or no ports are bound. |
+| `readable() == false` | The port could not be read. Its position, direction, capability type, and tags are still available. Do not treat it as empty. |
+| `resourceId() == null` | The slot is empty or stores energy. A `null` value for `capacity()` means the capacity is unknown, not zero. |
+
+Read items, fluids, chemicals, and energy from `storages()`. Their units are `item`, `mB`, `mB`, and `FE`, respectively. Heat ports have an empty `storages()` list. Use `heat()` to read heat (J), temperature, and heat capacity.
+
+#### `queryIo`: Storage totals by resource
+
+```java
+public record MachineIoSnapshot(List<Total> totals, List<MachinePortSnapshot> heatPorts, boolean complete) {
+    public record Total(IoDirection direction, Identifier type, @Nullable Identifier resourceId,
+            String unit, long amount, @Nullable Long capacity) {}
+}
+```
+
+`totals()` groups stored amounts and capacities by direction, capability type, and resource ID. It does not simulate how much more you can insert. Empty slots contribute to a separate group with a `null` resource ID, so their capacity is not added to every compatible resource. If any slot in a group has an unknown capacity, the group's `capacity()` is `null`. `heatPorts()` lists heat ports separately.
+
+For example, suppose two output tanks hold 100 mB and 250 mB of water, and a third tank with a capacity of 500 mB is empty. The output total for water is 350 mB. The empty tank's capacity is listed separately, and water in input tanks does not count toward the output total.
+
+If any port is unreadable, `complete()` returns `false`, but totals for the readable ports are still available. An empty port list can also yield `complete() == true`. To check whether the structure has formed, use `formed()` on the snapshot returned by `query()`.
+
+Sources: [Query methods](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/main/java/cn/howxu/mmcr/publicapi/runtime/MachineRuntime.java), [Lane inspection](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/main/java/cn/howxu/mmcr/internal/tile/MachineInspection.java), [Port deduplication and totals](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/main/java/cn/howxu/mmcr/internal/tile/PortInspection.java), [Storage totals test](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/test/java/cn/howxu/mmcr/internal/tile/PortInspectionTest.java).
 
 ### `IoSnapshot`
 

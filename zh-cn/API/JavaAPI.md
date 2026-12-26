@@ -4,7 +4,7 @@ title: JavaAPI
 
 # Java 公共 API 参考
 
-本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b)。
+本页集中列出 Java 公共层的入口、声明、运行时视图和扩展契约，对应 **Minecraft 26.1.2**，源码基线为提交 [`0b50ac552`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/0b50ac5526bfc310a94d004b728eb1d1191c60ac)。
 
 ## 包路径与边界
 
@@ -1776,6 +1776,83 @@ List<OutputView> outputs();
 `RecipeView.priority()` 返回配方搜索优先级，数值越小越先尝试；同优先级时先比较输入需求条目数（不计等级、阶段和环境需求，多者优先），再按配方 ID 升序排列。
 
 `runtimeRequirements` 和 `runtimeMachineOutputs` 生成应用修饰后的执行值；不要将其与原始声明列表混淆。`RecipeExecutionView` 来自启动上下文快照，包含本次回调调整结果。
+
+### `MachineRuntime`：按控制器位置查询 {#machine-runtime}
+
+附属在服务端知道控制器坐标时，可以直接查询机器，不需要进入行为回调，也不需要玩家打开控制器界面。
+
+```java
+public static Optional<MachineRuntimeSnapshot> query(ServerLevel level, BlockPos pos);
+public static Optional<List<MachinePortSnapshot>> queryPorts(ServerLevel level, BlockPos pos);
+public static Optional<MachineIoSnapshot> queryIo(ServerLevel level, BlockPos pos);
+```
+
+三个方法都必须在服务端主线程调用，否则抛 `IllegalStateException`。`pos` 是控制器坐标，不是端口坐标。区块未加载、该位置没有控制器或控制器已移除时，返回 `Optional.empty()`，不会主动加载区块。
+
+返回值是查询当时的只读快照，列表不可修改。即使在同一 tick 内，端口存量发生变化后也要重新查询才能读到新值。只看配方进度时用 `query()`，它不读取端口存量。
+
+#### 机器状态与执行通道
+
+```java
+public record MachineRuntimeSnapshot(@Nullable Identifier machineId, boolean formed, boolean active,
+        boolean redstonePaused, int matchedStage, @Nullable RuntimeFailure failure,
+        List<MachineLaneSnapshot> lanes) {}
+
+public record MachineLaneSnapshot(String laneId, @Nullable Identifier recipeId, int tick, int totalTick,
+        long parallelism, @Nullable RuntimeFailure failure) {}
+```
+
+`formed()` 表示结构是否成型，`active()` 表示机器是否在运行。要判断是否因红石暂停，读 `redstonePaused()`。`matchedStage()` 是匹配到的结构阶段。控制器和各通道分别记录 `failure()`，排查某条配方为何卡住时应查看对应通道。
+
+结构已成型且所在区域已加载时，普通配方机器有一条 `base` 通道，工厂按实际通道返回各自的配方、进度和并行数。空闲通道的 `recipeId()` 为 `null`，进度为零。纯 Tick 机器、未成型机器或结构区域未完整加载的机器返回空通道列表。
+
+```java
+// level 为 ServerLevel，controllerPos 为控制器的 BlockPos
+MachineRuntime.query(level, controllerPos).ifPresent(machine -> {
+    for (var lane : machine.lanes()) {
+        if (lane.recipeId() == null) continue;
+        System.out.printf("%s: %s %d/%d ticks, x%d%n",
+                lane.laneId(), lane.recipeId(), lane.tick(), lane.totalTick(), lane.parallelism());
+    }
+});
+```
+
+#### `queryPorts`：端口与槽位明细
+
+```java
+public record MachinePortSnapshot(BlockPos position, IoDirection direction, Identifier type,
+        List<String> tags, String unit, boolean readable, List<MachineStorageSnapshot> storages,
+        @Nullable HeatState heat) {}
+
+public record MachineStorageSnapshot(int index, @Nullable Identifier resourceId,
+        long amount, @Nullable Long capacity) {}
+```
+
+端口按绑定顺序返回。每条记录对应一个位置上的一种能力和一个方向，复合端口在同一坐标可能有多条记录。同一次查询中，同方向的共享存储槽位只计一次。
+
+| 查询结果 | 含义 |
+| --- | --- |
+| `Optional.empty()` | 没有找到已加载的控制器。 |
+| `Optional` 中是空列表 | 找到了控制器，但结构未成型、结构区域未完整加载，或没有绑定端口。 |
+| `readable() == false` | 该端口无法读取。仍保留位置、方向、能力类型和标签，不能把它当成空仓。 |
+| `resourceId() == null` | 空槽或能量存储。`capacity() == null` 则表示容量未知，不是零。 |
+
+物品、流体、化学品和能量从 `storages()` 读取，单位分别为 `item`、`mB`、`mB` 和 `FE`。热量端口的 `storages()` 为空，改从 `heat()` 读取热量（J）、温度和热容。
+
+#### `queryIo`：按资源汇总存量
+
+```java
+public record MachineIoSnapshot(List<Total> totals, List<MachinePortSnapshot> heatPorts, boolean complete) {
+    public record Total(IoDirection direction, Identifier type, @Nullable Identifier resourceId,
+            String unit, long amount, @Nullable Long capacity) {}
+}
+```
+
+`totals()` 按方向、能力类型和资源 ID 分组，统计实际存量与容量，不模拟还能插入多少资源。空槽按 `null` ID 单独汇总，不把容量加到每种兼容资源上。组内任一槽位容量未知，该组的 `capacity()` 就为 `null`。热量端口单独列在 `heatPorts()` 中。
+
+例如，两个输出罐分别装有 100 mB 和 250 mB 水，另有一个 500 mB 的空罐。水的输出总量是 350 mB，空罐容量单列；输入罐里的水不计入输出。只要有端口不可读，`complete()` 就为 `false`，此时仍可读取其余端口的汇总。空列表也可能得到 `complete() == true`，判断结构是否成型应读 `query()` 的 `formed()`。
+
+源码：[查询入口](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/main/java/cn/howxu/mmcr/publicapi/runtime/MachineRuntime.java)、[通道采集](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/main/java/cn/howxu/mmcr/internal/tile/MachineInspection.java)、[端口去重与汇总](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/main/java/cn/howxu/mmcr/internal/tile/PortInspection.java)、[汇总示例测试](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/blob/0b50ac552/src/test/java/cn/howxu/mmcr/internal/tile/PortInspectionTest.java)。
 
 ### `IoSnapshot`
 

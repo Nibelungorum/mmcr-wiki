@@ -5,7 +5,7 @@ order: 0
 
 # API 参考
 
-此节以 Minecraft **26.1.2** 的 MMCR 源码提交 [`8f64dbebc`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/8f64dbebc6cbca529b02fe36cf6f338283b9ce4b) 为基准，记录 Java 公共 API 与 KubeJS 集成层的签名、参数约束、执行语义和示例。
+此节以 Minecraft **26.1.2** 的 MMCR 源码提交 [`0b50ac552`](https://github.com/Nibelungorum/ModularMachinery-Community-Refoxed/tree/0b50ac5526bfc310a94d004b728eb1d1191c60ac) 为基准，记录 Java 公共 API 与 KubeJS 集成层的签名、参数约束、执行语义和示例。
 
 
 Java 开发使用 **Java 25**，公共 API 位于 `cn.howxu.mmcr.publicapi`。脚本门面还会返回底层实现对象，不能直接套用 Java 公共接口的类型名称。
